@@ -29,11 +29,25 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter build apk --release --split-per-abi
+      - name: Build universal release APK
+        run: |
+          mkdir -p apk-output
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk apk-output/app-universal-release.apk
+
+      - name: Build debug APK
+        run: |
+          flutter build apk --debug
+          cp build/app/outputs/flutter-apk/app-debug.apk apk-output/app-debug.apk
+
+      - name: Build split-per-ABI APKs
+        run: |
+          flutter build apk --release --split-per-abi
+          cp build/app/outputs/flutter-apk/app-*-release.apk apk-output/
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: business-inventory-apk
-          path: build/app/outputs/flutter-apk/*.apk
+          path: apk-output/*.apk
           if-no-files-found: error
-          
