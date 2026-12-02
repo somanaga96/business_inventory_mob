@@ -27,6 +27,10 @@ jobs:
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
           test -n "$SDKMANAGER" || { echo "Android SDK command-line tools not found"; exit 1; }
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+      - name: Match original APK Android Gradle Plugin
+        run: |
+          sed -i 's/id("com.android.application") version "9.1.1"/id("com.android.application") version "9.1.0"/' android/settings.gradle.kts
+          grep -F 'id("com.android.application") version "9.1.0"' android/settings.gradle.kts
       - name: Build split release APKs
         run: flutter build apk --release --split-per-abi --build-name=1.0.0 --build-number=1
       - name: Verify APKs
