@@ -1,16 +1,13 @@
 name: Build Flutter APK
-
 on:
   workflow_dispatch:
   push:
     branches: [main]
-
 permissions:
   contents: read
-
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -19,34 +16,35 @@ jobs:
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.47.9'
           channel: stable
           cache: false
-      - name: Build environment
+      - name: Prepare build
         run: |
           flutter --version
-          flutter doctor -v
-          java -version
-      - name: Clean and restore dependencies
-        run: |
           flutter clean
           flutter pub get
-      - name: Build split APKs
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Build split release APKs
+        run: flutter build apk --release --split-per-abi --build-name=1.0.0 --build-number=1
+      - name: Verify APKs
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force apk-output
-          flutter build apk --release --split-per-abi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item build/app/outputs/flutter-apk/app-*-release.apk apk-output/
-      - name: Verify APK signatures
-        run: |
-          $tool = Get-ChildItem "$env:ANDROID_HOME/build-tools" -Recurse -Filter apksigner.bat | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $tool) { throw "apksigner not found" }
-          Get-ChildItem apk-output/*.apk | ForEach-Object {
-            & $tool.FullName verify --verbose --print-certs $_.FullName
-            if ($LASTEXITCODE -ne 0) { throw "APK signature verification failed: $_" }
-            Get-FileHash $_.FullName -Algorithm SHA256
-          }
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            "$tools/aapt" dump badging "$apk"
+            sha256sum "$apk"
+          done
+          apk="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep -F "name='com.example.business_inventory_mob' versionCode='2001' versionName='1.0.0'" <<< "$badging"
+          grep -F "sdkVersion:'24'" <<< "$badging"
+          grep -F "targetSdkVersion:'36'" <<< "$badging"
       - uses: actions/upload-artifact@v4
         with:
           name: business-inventory-apk
-          path: apk-output/*.apk
+          path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
