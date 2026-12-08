@@ -60,27 +60,36 @@ class _SummaryDetailsPageState extends State<_SummaryDetailsPage> {
     body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: widget.controller.transactionsForRange(from, to),
       builder: (context, snapshot) {
-        final entries = (snapshot.data?.docs ?? []).where((doc) {
-          final type = '${doc.data()['type'] ?? doc.data()['recordType'] ?? ''}'
-              .trim().toLowerCase();
-          return widget.types.contains(type);
-        }).toList()
-          ..sort((a, b) {
-            final aDate = (a.data()['transactionDate'] as Timestamp?)?.toDate() ?? DateTime(0);
-            final bDate = (b.data()['transactionDate'] as Timestamp?)?.toDate() ?? DateTime(0);
-            return bDate.compareTo(aDate);
-          });
+        final entries =
+            (snapshot.data?.docs ?? []).where((doc) {
+              final type =
+                  '${doc.data()['type'] ?? doc.data()['recordType'] ?? ''}'
+                      .trim()
+                      .toLowerCase();
+              return widget.types.contains(type);
+            }).toList()..sort((a, b) {
+              final aDate =
+                  (a.data()['transactionDate'] as Timestamp?)?.toDate() ??
+                  DateTime(0);
+              final bDate =
+                  (b.data()['transactionDate'] as Timestamp?)?.toDate() ??
+                  DateTime(0);
+              return bDate.compareTo(aDate);
+            });
         final total = entries.fold<double>(0, (value, doc) {
           final data = doc.data();
-          return value + ((data['quantity'] as num?)?.toDouble() ?? 0) *
-              ((data['unitPrice'] as num?)?.toDouble() ?? 0);
+          return value +
+              ((data['quantity'] as num?)?.toDouble() ?? 0) *
+                  ((data['unitPrice'] as num?)?.toDouble() ?? 0);
         });
-        final cumulative = <String, ({int quantity, double amount, String type})>{};
+        final cumulative =
+            <String, ({int quantity, double amount, String type})>{};
         for (final doc in entries) {
           final data = doc.data();
           final name = '${data['productName'] ?? 'Entry'}';
           final quantity = (data['quantity'] as num?)?.toInt() ?? 0;
-          final amount = quantity * ((data['unitPrice'] as num?)?.toDouble() ?? 0);
+          final amount =
+              quantity * ((data['unitPrice'] as num?)?.toDouble() ?? 0);
           final old = cumulative[name];
           cumulative[name] = (
             quantity: (old?.quantity ?? 0) + quantity,
@@ -88,55 +97,93 @@ class _SummaryDetailsPageState extends State<_SummaryDetailsPage> {
             type: '${data['type'] ?? ''}',
           );
         }
-        return ResponsivePage(children: [
-          Row(children: [
-            Expanded(child: OutlinedButton(onPressed: () => _pick(true), child: Text('From ${_date(from)}'))),
-            const SizedBox(width: 8),
-            Expanded(child: OutlinedButton(onPressed: () => _pick(false), child: Text('To ${_date(to)}'))),
-          ]),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: viewMode,
-            decoration: const InputDecoration(
-              labelText: 'View',
-              border: OutlineInputBorder(),
+        return ResponsivePage(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _pick(true),
+                    child: Text('From ${_date(from)}'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _pick(false),
+                    child: Text('To ${_date(to)}'),
+                  ),
+                ),
+              ],
             ),
-            items: const ['Individual entries', 'Cumulative']
-                .map((value) => DropdownMenuItem(value: value, child: Text(value)))
-                .toList(),
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => viewMode = value);
-              }
-            },
-          ),
-          const SizedBox(height: 12),
-          Card(child: ListTile(title: Text('${entries.length} entries'), trailing: Text('Rs ${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)))),
-          if (viewMode == 'Individual entries') ...entries.map((doc) {
-            final data = doc.data();
-            final quantity = (data['quantity'] as num?)?.toDouble() ?? 0;
-            final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
-            final date = (data['transactionDate'] as Timestamp?)?.toDate();
-            final type = '${data['type'] ?? ''}';
-            final isStockLoss = type.toLowerCase() == 'damage' ||
-                type.toLowerCase() == 'stolen';
-            return Card(child: ListTile(
-              title: Text('${data['productName'] ?? 'Entry'}'),
-              subtitle: Text(
-                '$type${date == null ? '' : ' · ${_date(date)}'}'
-                '${isStockLoss ? '\nQty ${quantity.toInt()} · Price Rs ${price.toStringAsFixed(2)}' : ''}',
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: viewMode,
+              decoration: const InputDecoration(
+                labelText: 'View',
+                border: OutlineInputBorder(),
               ),
-              trailing: Text('Rs ${(quantity * price).toStringAsFixed(2)}'),
-            ));
-          }),
-          if (viewMode == 'Cumulative') ...cumulative.entries.map((entry) => Card(
-            child: ListTile(
-              title: Text(entry.key),
-              subtitle: Text('${entry.value.type} · Qty ${entry.value.quantity}'),
-              trailing: Text('Rs ${entry.value.amount.toStringAsFixed(2)}'),
+              items: const ['Individual entries', 'Cumulative']
+                  .map(
+                    (value) =>
+                        DropdownMenuItem(value: value, child: Text(value)),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => viewMode = value);
+                }
+              },
             ),
-          )),
-        ]);
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                title: Text('${entries.length} entries'),
+                trailing: Text(
+                  'Rs ${total.toStringAsFixed(2)}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+            if (viewMode == 'Individual entries')
+              ...entries.map((doc) {
+                final data = doc.data();
+                final quantity = (data['quantity'] as num?)?.toDouble() ?? 0;
+                final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
+                final date = (data['transactionDate'] as Timestamp?)?.toDate();
+                final type = '${data['type'] ?? ''}';
+                final isStockLoss =
+                    type.toLowerCase() == 'damage' ||
+                    type.toLowerCase() == 'stolen';
+                return Card(
+                  child: ListTile(
+                    title: Text('${data['productName'] ?? 'Entry'}'),
+                    subtitle: Text(
+                      '$type${date == null ? '' : ' · ${_date(date)}'}'
+                      '${isStockLoss ? '\nQty ${quantity.toInt()} · Price Rs ${price.toStringAsFixed(2)}' : ''}',
+                    ),
+                    trailing: Text(
+                      'Rs ${(quantity * price).toStringAsFixed(2)}',
+                    ),
+                  ),
+                );
+              }),
+            if (viewMode == 'Cumulative')
+              ...cumulative.entries.map(
+                (entry) => Card(
+                  child: ListTile(
+                    title: Text(entry.key),
+                    subtitle: Text(
+                      '${entry.value.type} · Qty ${entry.value.quantity}',
+                    ),
+                    trailing: Text(
+                      'Rs ${entry.value.amount.toStringAsFixed(2)}',
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
       },
     ),
   );
@@ -167,248 +214,265 @@ class _BusinessSummaryState extends State<BusinessSummary> {
   }
 
   void _openDetails(String title, Set<String> types) {
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => _SummaryDetailsPage(
-        controller: widget.controller,
-        title: title,
-        types: types,
-        initialFrom: from,
-        initialTo: to,
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _SummaryDetailsPage(
+          controller: widget.controller,
+          title: title,
+          types: types,
+          initialFrom: from,
+          initialTo: to,
+        ),
       ),
-    ));
+    );
   }
 
   @override
-  Widget build(BuildContext context) =>
-      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: widget.controller.transactionsForRange(from, to),
-        builder: (context, snapshot) {
-          var sales = 0.0;
-          var purchases = 0.0;
-          var grossProfit = 0.0;
-          var stockLoss = 0.0;
-          var expenses = 0.0;
-          var itemsSold = 0;
-          var saleEntries = 0;
-          var purchaseEntries = 0;
-          for (final doc in snapshot.data?.docs ?? []) {
-            final data = doc.data();
-            final type = '${data['type'] ?? data['recordType'] ?? ''}'
-                .trim()
-                .toLowerCase();
-            final quantity =
-                ((data['quantity'] ?? data['purchaseQuantity']) as num?)
-                    ?.toDouble() ??
-                0;
-            final price = ((data['unitPrice'] ?? data['buyPrice']) as num?)
-                    ?.toDouble() ??
-                0;
-            final cost = (data['mrp'] as num?)?.toDouble() ?? 0;
-            final amount = quantity * price;
-            switch (type) {
-              case 'sale':
-                sales += amount;
-                grossProfit += (price - cost) * quantity;
-                itemsSold += quantity.toInt();
-                saleEntries++;
-                break;
-              case 'purchase':
-                purchases += amount;
-                purchaseEntries++;
-                break;
-              case 'damage':
-              case 'stolen':
-                stockLoss += cost * quantity;
-                break;
-              case 'expense':
-                expenses += amount;
-                break;
-            }
-          }
-          final totalLoss = stockLoss + expenses;
-          final netCashFlow = sales - purchases - totalLoss;
-          final profit = grossProfit > 0 ? grossProfit : 0.0;
-          final loss = (grossProfit < 0 ? -grossProfit : 0.0) + totalLoss;
-          return ResponsivePage(
+  Widget build(
+    BuildContext context,
+  ) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: widget.controller.transactionsForRange(from, to),
+    builder: (context, snapshot) {
+      var sales = 0.0;
+      var purchases = 0.0;
+      var grossProfit = 0.0;
+      var stockLoss = 0.0;
+      var expenses = 0.0;
+      var itemsSold = 0;
+      var saleEntries = 0;
+      var purchaseEntries = 0;
+      for (final doc in snapshot.data?.docs ?? []) {
+        final data = doc.data();
+        final type = '${data['type'] ?? data['recordType'] ?? ''}'
+            .trim()
+            .toLowerCase();
+        final quantity =
+            ((data['quantity'] ?? data['purchaseQuantity']) as num?)
+                ?.toDouble() ??
+            0;
+        final price =
+            ((data['unitPrice'] ?? data['buyPrice']) as num?)?.toDouble() ?? 0;
+        final cost = (data['mrp'] as num?)?.toDouble() ?? 0;
+        final amount = quantity * price;
+        switch (type) {
+          case 'sale':
+            sales += amount;
+            grossProfit += (price - cost) * quantity;
+            itemsSold += quantity.toInt();
+            saleEntries++;
+            break;
+          case 'purchase':
+            purchases += amount;
+            purchaseEntries++;
+            break;
+          case 'damage':
+          case 'stolen':
+            stockLoss += cost * quantity;
+            break;
+          case 'expense':
+            expenses += amount;
+            break;
+        }
+      }
+      final totalLoss = stockLoss + expenses;
+      final netCashFlow = sales - purchases - totalLoss;
+      final profit = grossProfit > 0 ? grossProfit : 0.0;
+      final loss = (grossProfit < 0 ? -grossProfit : 0.0) + totalLoss;
+      return ResponsivePage(
+        children: [
+          const Text(
+            'Business summary',
+            style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 18),
+          Row(
             children: [
-              const Text(
-                'Business summary',
-                style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => pickDate(true),
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  label: Text('From ${dateLabel(from)}'),
+                ),
               ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => pickDate(true),
-                      icon: const Icon(Icons.calendar_today_outlined),
-                      label: Text('From ${dateLabel(from)}'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => pickDate(false),
-                      icon: const Icon(Icons.calendar_today_outlined),
-                      label: Text('To ${dateLabel(to)}'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _showExportOptions(
-                        context,
-                        snapshot.data?.docs ?? const [],
-                      ),
-                      icon: const Icon(Icons.file_download_outlined),
-                      label: const Text('Export'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () =>
-                          _showExportOptions(
-                            context,
-                            snapshot.data?.docs ?? const [],
-                            printOnly: true,
-                          ),
-                      icon: const Icon(Icons.print_outlined),
-                      label: const Text('Print'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.45,
-                children: [
-                  SummaryMetricCard(
-                    label: 'Sales revenue',
-                    value: 'Rs ${sales.toStringAsFixed(2)}',
-                    icon: Icons.sell_outlined,
-                    color: const Color(0xFF168B57),
-                    onTap: () => _openDetails('Sales revenue', {'sale'}),
-                  ),
-                  SummaryMetricCard(
-                    label: 'Purchase spend',
-                    value: 'Rs ${purchases.toStringAsFixed(2)}',
-                    icon: Icons.shopping_bag_outlined,
-                    color: primary,
-                    onTap: () => _openDetails('Purchase spend', {'purchase'}),
-                  ),
-                  SummaryMetricCard(
-                    label: 'Profit',
-                    value: 'Rs ${profit.toStringAsFixed(2)}',
-                    icon: Icons.trending_up,
-                    color: const Color(0xFF168B57),
-                    onTap: () => _openDetails('Profit sales', {'sale'}),
-                  ),
-                  SummaryMetricCard(
-                    label: 'Loss',
-                    value: 'Rs ${loss.toStringAsFixed(2)}',
-                    icon: Icons.trending_down,
-                    color: const Color(0xFFD34C4C),
-                    onTap: () => _openDetails('Loss', {'damage', 'stolen', 'expense'}),
-                  ),
-                  SummaryMetricCard(
-                    label: 'Expenses',
-                    value: 'Rs ${expenses.toStringAsFixed(2)}',
-                    icon: Icons.receipt_long_outlined,
-                    color: const Color(0xFFD34C4C),
-                    onTap: () => _openDetails('Expenses', {'expense'}),
-                  ),
-                  SummaryMetricCard(
-                    label: 'Units sold',
-                    value: '$itemsSold',
-                    icon: Icons.shopping_cart_outlined,
-                    color: const Color(0xFF168B57),
-                    onTap: () => _openDetails('Units sold', {'sale'}),
-                  ),
-                  StreamBuilder<List<Product>>(
-                    stream: widget.controller.products,
-                    builder: (context, inventorySnapshot) {
-                      final inventoryValue = (inventorySnapshot.data ?? [])
-                          .fold<double>(
-                            0,
-                            (totalValue, product) =>
-                                totalValue + (product.quantity * product.cost),
-                          );
-                      return SummaryMetricCard(
-                        label: 'Inventory value',
-                        value: 'Rs ${inventoryValue.toStringAsFixed(2)}',
-                        icon: Icons.inventory_2_outlined,
-                        color: primary,
-                      );
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Cash movement (not profit)',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 10),
-                      _summaryRow('Selling total', sales, const Color(0xFF168B57)),
-                      _summaryRow('Buying total', purchases, primary),
-                      _summaryRow('Stock loss', stockLoss, const Color(0xFFD34C4C)),
-                      _summaryRow('Business expenses', expenses, const Color(0xFFD34C4C)),
-                      const Divider(height: 22),
-                      _summaryRow(
-                        'Sales minus purchases',
-                        netCashFlow,
-                        netCashFlow < 0 ? const Color(0xFFD34C4C) : const Color(0xFF168B57),
-                        bold: true,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '$saleEntries sale ${saleEntries == 1 ? 'entry' : 'entries'} • '
-                        '$purchaseEntries purchase ${purchaseEntries == 1 ? 'entry' : 'entries'}',
-                        style: const TextStyle(color: Color(0xFF8493AD)),
-                      ),
-                    ],
-                  ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => pickDate(false),
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  label: Text('To ${dateLabel(to)}'),
                 ),
               ),
             ],
-          );
-        },
-      );
-
-  Widget _summaryRow(String label, double amount, Color color, {bool bold = false}) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w400),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _showExportOptions(
+                    context,
+                    snapshot.data?.docs ?? const [],
+                  ),
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: const Text('Export'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _showExportOptions(
+                    context,
+                    snapshot.data?.docs ?? const [],
+                    printOnly: true,
+                  ),
+                  icon: const Icon(Icons.print_outlined),
+                  label: const Text('Print'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.45,
+            children: [
+              SummaryMetricCard(
+                label: 'Sales revenue',
+                value: 'Rs ${sales.toStringAsFixed(2)}',
+                icon: Icons.sell_outlined,
+                color: const Color(0xFF168B57),
+                onTap: () => _openDetails('Sales revenue', {'sale'}),
+              ),
+              SummaryMetricCard(
+                label: 'Purchase spend',
+                value: 'Rs ${purchases.toStringAsFixed(2)}',
+                icon: Icons.shopping_bag_outlined,
+                color: primary,
+                onTap: () => _openDetails('Purchase spend', {'purchase'}),
+              ),
+              SummaryMetricCard(
+                label: 'Profit',
+                value: 'Rs ${profit.toStringAsFixed(2)}',
+                icon: Icons.trending_up,
+                color: const Color(0xFF168B57),
+                onTap: () => _openDetails('Profit sales', {'sale'}),
+              ),
+              SummaryMetricCard(
+                label: 'Loss',
+                value: 'Rs ${loss.toStringAsFixed(2)}',
+                icon: Icons.trending_down,
+                color: const Color(0xFFD34C4C),
+                onTap: () =>
+                    _openDetails('Loss', {'damage', 'stolen', 'expense'}),
+              ),
+              SummaryMetricCard(
+                label: 'Expenses',
+                value: 'Rs ${expenses.toStringAsFixed(2)}',
+                icon: Icons.receipt_long_outlined,
+                color: const Color(0xFFD34C4C),
+                onTap: () => _openDetails('Expenses', {'expense'}),
+              ),
+              SummaryMetricCard(
+                label: 'Units sold',
+                value: '$itemsSold',
+                icon: Icons.shopping_cart_outlined,
+                color: const Color(0xFF168B57),
+                onTap: () => _openDetails('Units sold', {'sale'}),
+              ),
+              StreamBuilder<List<Product>>(
+                stream: widget.controller.products,
+                builder: (context, inventorySnapshot) {
+                  final inventoryValue = (inventorySnapshot.data ?? [])
+                      .fold<double>(
+                        0,
+                        (totalValue, product) =>
+                            totalValue + (product.quantity * product.cost),
+                      );
+                  return SummaryMetricCard(
+                    label: 'Inventory value',
+                    value: 'Rs ${inventoryValue.toStringAsFixed(2)}',
+                    icon: Icons.inventory_2_outlined,
+                    color: primary,
+                  );
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Cash movement (not profit)',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                  _summaryRow('Selling total', sales, const Color(0xFF168B57)),
+                  _summaryRow('Buying total', purchases, primary),
+                  _summaryRow('Stock loss', stockLoss, const Color(0xFFD34C4C)),
+                  _summaryRow(
+                    'Business expenses',
+                    expenses,
+                    const Color(0xFFD34C4C),
+                  ),
+                  const Divider(height: 22),
+                  _summaryRow(
+                    'Sales minus purchases',
+                    netCashFlow,
+                    netCashFlow < 0
+                        ? const Color(0xFFD34C4C)
+                        : const Color(0xFF168B57),
+                    bold: true,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '$saleEntries sale ${saleEntries == 1 ? 'entry' : 'entries'} • '
+                    '$purchaseEntries purchase ${purchaseEntries == 1 ? 'entry' : 'entries'}',
+                    style: const TextStyle(color: Color(0xFF8493AD)),
+                  ),
+                ],
               ),
             ),
-            Text(
-              'Rs ${amount.toStringAsFixed(2)}',
-              style: TextStyle(color: color, fontWeight: bold ? FontWeight.w800 : FontWeight.w600),
-            ),
-          ],
-        ),
+          ),
+        ],
       );
+    },
+  );
+
+  Widget _summaryRow(
+    String label,
+    double amount,
+    Color color, {
+    bool bold = false,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
+        ),
+        Text(
+          'Rs ${amount.toStringAsFixed(2)}',
+          style: TextStyle(
+            color: color,
+            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
 
   String _fileDate(DateTime value) =>
       '${value.year}${value.month.toString().padLeft(2, '0')}${value.day.toString().padLeft(2, '0')}';
@@ -418,7 +482,19 @@ class _BusinessSummaryState extends State<BusinessSummary> {
   List<List<dynamic>> _exportRows(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> transactions,
   ) => [
-    ['Date', 'Time', 'Type', 'Product', 'Quantity', 'Unit price', 'MRP', 'Amount', 'Customer', 'City/Village', 'Reference'],
+    [
+      'Date',
+      'Time',
+      'Type',
+      'Product',
+      'Quantity',
+      'Unit price',
+      'MRP',
+      'Amount',
+      'Customer',
+      'City/Village',
+      'Reference',
+    ],
     ...transactions.map((doc) {
       final data = doc.data();
       final quantity = (data['quantity'] as num?)?.toDouble() ?? 0;
@@ -468,18 +544,21 @@ class _BusinessSummaryState extends State<BusinessSummary> {
     final workbook = xlsx.Excel.createExcel();
     final sheet = workbook['Business summary'];
     for (final row in _exportRows(transactions)) {
-      sheet.appendRow(row.map((value) {
-        if (value is int) return xlsx.IntCellValue(value);
-        if (value is double) return xlsx.DoubleCellValue(value);
-        return xlsx.TextCellValue('$value');
-      }).toList());
+      sheet.appendRow(
+        row.map((value) {
+          if (value is int) return xlsx.IntCellValue(value);
+          if (value is double) return xlsx.DoubleCellValue(value);
+          return xlsx.TextCellValue('$value');
+        }).toList(),
+      );
     }
     final bytes = workbook.encode();
     if (bytes == null) throw StateError('Could not create the Excel file.');
     await _shareExport(
       bytes,
       filename: 'business_summary_$_exportLabel.xlsx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
   }
 
@@ -501,9 +580,15 @@ class _BusinessSummaryState extends State<BusinessSummary> {
           pw.TableHelper.fromTextArray(
             headers: rows.first.map((value) => '$value').toList(),
             data: rows.skip(1).toList(),
-            headerDecoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
-            headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 7),
-            cellStyle: const pw.TextStyle(fontSize: 6),
+            headerDecoration: const pw.BoxDecoration(
+              color: PdfColors.blueGrey800,
+            ),
+            headerStyle: pw.TextStyle(
+              color: PdfColors.white,
+              fontWeight: pw.FontWeight.bold,
+              fontSize: 9,
+            ),
+            cellStyle: const pw.TextStyle(fontSize: 8),
             cellPadding: const pw.EdgeInsets.all(3),
           ),
         ],
@@ -525,7 +610,11 @@ class _BusinessSummaryState extends State<BusinessSummary> {
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to create the export file. Please try again.')),
+          const SnackBar(
+            content: Text(
+              'Unable to create the export file. Please try again.',
+            ),
+          ),
         );
       }
     }

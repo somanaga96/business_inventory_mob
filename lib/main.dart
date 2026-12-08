@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+
 import 'core/theme/app_theme.dart';
 import 'core/services/app_session.dart';
 import 'core/services/thermal_receipt_printer.dart';
@@ -18,8 +20,11 @@ import 'features/history/presentation/cumulative_history_page.dart';
 import 'features/inventory/application/controllers/inventory_controller.dart';
 import 'features/inventory/domain/models/product.dart';
 import 'features/inventory/presentation/stock_page.dart';
+import 'features/inventory/presentation/inventory_history_page.dart';
 import 'features/products/presentation/products_page.dart';
 import 'features/reports/presentation/business_summary_page.dart';
+import 'features/reports/presentation/product_report_page.dart';
+import 'features/sales/presentation/sales2_home_page.dart';
 import 'features/purchases/presentation/purchase_history_page.dart';
 import 'features/purchases/presentation/purchase_page.dart';
 
@@ -33,7 +38,7 @@ Future<void> main() async {
   runApp(const InventoryProApp());
 }
 
-enum UserRole { admin, sales }
+enum UserRole { admin, sales, sales2 }
 
 class AppUser {
   const AppUser({required this.username, required this.role});
@@ -69,6 +74,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
       currentUser = switch (username) {
         'admin' => const AppUser(username: 'admin', role: UserRole.admin),
         'sales' => const AppUser(username: 'sales', role: UserRole.sales),
+        'sales2' => const AppUser(username: 'sales2', role: UserRole.sales2),
         _ => null,
       };
       sessionReady = true;
@@ -140,10 +146,18 @@ class _LoginPageState extends State<LoginPage> {
     final username = usernameController.text.trim();
     final password = passwordController.text;
     final user = switch ((username, password)) {
-      ('admin', 'admin123') =>
-        const AppUser(username: 'admin', role: UserRole.admin),
-      ('sales', 'sales567') =>
-        const AppUser(username: 'sales', role: UserRole.sales),
+      ('admin', 'admin123') => const AppUser(
+        username: 'admin',
+        role: UserRole.admin,
+      ),
+      ('sales', 'sales567') => const AppUser(
+        username: 'sales',
+        role: UserRole.sales,
+      ),
+      ('sales2', 'sales123') => const AppUser(
+        username: 'sales2',
+        role: UserRole.sales2,
+      ),
       _ => null,
     };
     if (user == null) {
@@ -173,9 +187,8 @@ class _LoginPageState extends State<LoginPage> {
                 Text(
                   'InventoryPro',
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: Theme.of(context).textTheme.headlineMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 32),
                 TextField(
@@ -200,7 +213,9 @@ class _LoginPageState extends State<LoginPage> {
                   const SizedBox(height: 10),
                   Text(
                     error!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 22),
@@ -273,7 +288,7 @@ class _InventoryHomeState extends State<InventoryHome> {
   @override
   void initState() {
     super.initState();
-    productLanguage = widget.user.role == UserRole.sales
+    productLanguage = widget.user.role != UserRole.admin
         ? ProductNameLanguage.marathi
         : ProductNameLanguage.tamil;
     controller = InventoryController();
@@ -297,12 +312,19 @@ class _InventoryHomeState extends State<InventoryHome> {
           productNumberMigrationStarted = false;
         });
       }
+      if (widget.user.role == UserRole.sales2) {
+        return Sales2HomePage(
+          products: products,
+          submit: recordTransaction,
+          controller: controller,
+          language: productLanguage,
+          onLogout: widget.onLogout,
+        );
+      }
       final isSalesUser = widget.user.role == UserRole.sales;
       if (isSalesUser) {
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('Orders'),
-          ),
+          appBar: AppBar(title: const Text('Orders')),
           drawer: Drawer(
             child: SafeArea(
               child: ListView(
@@ -423,6 +445,16 @@ class _InventoryHomeState extends State<InventoryHome> {
           language: productLanguage,
           products: products,
         ),
+        ProductReportPage(
+          controller: controller,
+          products: products,
+          language: productLanguage,
+        ),
+        InventoryHistoryPage(
+          controller: controller,
+          products: products,
+          language: productLanguage,
+        ),
       ];
       return Scaffold(
         appBar: AppBar(
@@ -524,7 +556,9 @@ class _InventoryHomeState extends State<InventoryHome> {
                 ListTile(
                   leading: const Icon(Icons.bluetooth_searching),
                   title: const Text('Change printer'),
-                  subtitle: const Text('Choose a different printer on the next print.'),
+                  subtitle: const Text(
+                    'Choose a different printer on the next print.',
+                  ),
                   onTap: () {
                     ThermalReceiptPrinter.resetPrinter();
                     Navigator.pop(context);
@@ -560,6 +594,8 @@ class _InventoryHomeState extends State<InventoryHome> {
                   'Alerts',
                   'Business summary',
                   'History',
+                  'Product report',
+                  'Inventory history',
                 ].asMap().entries.map(
                   (entry) => ListTile(
                     selected: tab == entry.key,
@@ -577,6 +613,8 @@ class _InventoryHomeState extends State<InventoryHome> {
                         Icons.warning_amber_outlined,
                         Icons.insights_outlined,
                         Icons.history_outlined,
+                        Icons.analytics_outlined,
+                        Icons.inventory_2_outlined,
                       ][entry.key],
                       color: tab == entry.key ? primary : null,
                     ),
@@ -598,7 +636,14 @@ class _InventoryHomeState extends State<InventoryHome> {
           ),
         ),
         body: SafeArea(child: views[tab]),
-        floatingActionButton: tab == 1 || tab == 3 || tab == 5 || tab == 8 || tab == 9
+        floatingActionButton:
+            tab == 1 ||
+                tab == 3 ||
+                tab == 5 ||
+                tab == 8 ||
+                tab == 9 ||
+                tab == 11 ||
+                tab == 12
             ? null
             : SizedBox(
                 width: billButtonWidth,
@@ -629,7 +674,9 @@ class _InventoryHomeState extends State<InventoryHome> {
         ShareParams(
           files: [
             XFile.fromData(
-              Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(backup))),
+              Uint8List.fromList(
+                utf8.encode(const JsonEncoder.withIndent('  ').convert(backup)),
+              ),
               mimeType: 'application/json',
             ),
           ],
@@ -637,9 +684,13 @@ class _InventoryHomeState extends State<InventoryHome> {
         ),
       );
     } catch (_) {
-       if (mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not create the backup. Check your Firestore access.')),
+          const SnackBar(
+            content: Text(
+              'Could not create the backup. Check your Firestore access.',
+            ),
+          ),
         );
       }
     }
@@ -656,7 +707,9 @@ class _InventoryHomeState extends State<InventoryHome> {
       final decoded = jsonDecode(utf8.decode(bytes));
       final collections = decoded is Map ? decoded['collections'] : null;
       final inventory = collections is Map ? collections['inventory'] : null;
-      if (inventory is! List) throw const FormatException('Not an InventoryPro product backup.');
+      if (inventory is! List) {
+        throw const FormatException('Not an InventoryPro product backup.');
+      }
       final products = inventory
           .whereType<Map>()
           .map((value) => Map<String, dynamic>.from(value))
@@ -670,8 +723,14 @@ class _InventoryHomeState extends State<InventoryHome> {
             '${products.length} product records found. Existing products will be skipped and never overwritten.',
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Restore')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Restore'),
+            ),
           ],
         ),
       );
@@ -679,15 +738,26 @@ class _InventoryHomeState extends State<InventoryHome> {
       final restored = await controller.restoreMissingProducts(products);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$restored new product${restored == 1 ? '' : 's'} restored. Existing products were skipped.')),
+          SnackBar(
+            content: Text(
+              '$restored new product${restored == 1 ? '' : 's'} restored. Existing products were skipped.',
+            ),
+          ),
         );
       }
     } on FormatException catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not restore products. Check the JSON file and Firestore access.')),
+          const SnackBar(
+            content: Text(
+              'Could not restore products. Check the JSON file and Firestore access.',
+            ),
+          ),
         );
       }
     }

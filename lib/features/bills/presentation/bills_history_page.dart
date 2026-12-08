@@ -26,6 +26,7 @@ class _BillsHistoryState extends State<BillsHistory> {
     }
     return '${data['productName'] ?? 'Product'}';
   }
+
   bool sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
   String dateLabel(DateTime d) =>
@@ -214,8 +215,11 @@ class _BillsHistoryState extends State<BillsHistory> {
       final firstData = docs.first.data();
       final customer = '${firstData['party'] ?? ''}'.trim();
       final city = '${firstData['city'] ?? ''}'.trim();
-      final rawOrderDate = firstData['transactionDate'] ?? firstData['createdAt'];
-      final orderDate = rawOrderDate is Timestamp ? rawOrderDate.toDate() : null;
+      final rawOrderDate =
+          firstData['transactionDate'] ?? firstData['createdAt'];
+      final orderDate = rawOrderDate is Timestamp
+          ? rawOrderDate.toDate()
+          : null;
       final total = billTotal(docs);
       for (var index = 0; index < docs.length; index++) {
         final data = docs[index].data();
@@ -250,7 +254,7 @@ class _BillsHistoryState extends State<BillsHistory> {
         style: pw.TextStyle(
           color: header ? PdfColors.white : PdfColors.black,
           fontWeight: header ? pw.FontWeight.bold : pw.FontWeight.normal,
-          fontSize: 8,
+          fontSize: 9,
         ),
       ),
     );
@@ -320,9 +324,9 @@ class _BillsHistoryState extends State<BillsHistory> {
             headerStyle: pw.TextStyle(
               color: PdfColors.white,
               fontWeight: pw.FontWeight.bold,
-              fontSize: 7,
+              fontSize: 9,
             ),
-            cellStyle: const pw.TextStyle(fontSize: 7),
+            cellStyle: const pw.TextStyle(fontSize: 8),
             cellPadding: const pw.EdgeInsets.all(3),
             columnWidths: const {
               0: pw.FlexColumnWidth(1.4),
@@ -527,12 +531,15 @@ class _BillsHistoryState extends State<BillsHistory> {
       final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
       final amount = quantity * price;
       total += amount;
-      bytes.addAll(await ThermalReceiptPrinter.receiptItemRow(
-        generator,
-        name: productName(data),
-        amount: '${quantity.toInt()} x ${price.toStringAsFixed(2)} = '
-            '${amount.toStringAsFixed(2)}',
-      ));
+      bytes.addAll(
+        await ThermalReceiptPrinter.receiptItemRow(
+          generator,
+          name: productName(data),
+          amount:
+              '${quantity.toInt()} x ${price.toStringAsFixed(2)} = '
+              '${amount.toStringAsFixed(2)}',
+        ),
+      );
     }
     bytes.addAll(generator.hr());
     bytes.addAll(
@@ -567,7 +574,9 @@ class _BillsHistoryState extends State<BillsHistory> {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not prepare this order for printing: $error')),
+          SnackBar(
+            content: Text('Could not prepare this order for printing: $error'),
+          ),
         );
       }
     }
@@ -609,7 +618,9 @@ class _BillsHistoryState extends State<BillsHistory> {
                 ),
                 TextField(
                   controller: city,
-                  decoration: const InputDecoration(labelText: 'City / Village'),
+                  decoration: const InputDecoration(
+                    labelText: 'City / Village',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 ...List.generate(docs.length, (index) {
@@ -618,9 +629,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: Text(productName(data)),
-                        ),
+                        Expanded(child: Text(productName(data))),
                         SizedBox(
                           width: 70,
                           child: TextField(
@@ -640,7 +649,9 @@ class _BillsHistoryState extends State<BillsHistory> {
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            decoration: const InputDecoration(labelText: 'Price'),
+                            decoration: const InputDecoration(
+                              labelText: 'Price',
+                            ),
                           ),
                         ),
                         IconButton(
@@ -678,9 +689,16 @@ class _BillsHistoryState extends State<BillsHistory> {
       ),
     );
     if (save == true) {
-      final updates = <
-        ({String transactionId, String productId, int oldQuantity, int quantity, double unitPrice})
-      >[];
+      final updates =
+          <
+            ({
+              String transactionId,
+              String productId,
+              int oldQuantity,
+              int quantity,
+              double unitPrice,
+            })
+          >[];
       for (var index = 0; index < docs.length; index++) {
         final data = docs[index].data();
         final quantity = int.tryParse(quantities[index].text) ?? 0;
@@ -716,9 +734,8 @@ class _BillsHistoryState extends State<BillsHistory> {
         );
       } on StateError catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(error.message.toString())),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message.toString())));
         }
       } catch (_) {
         if (mounted) {
@@ -751,8 +768,14 @@ class _BillsHistoryState extends State<BillsHistory> {
         title: const Text('Delete order?'),
         content: Text('Delete order $orderNumber and restore its stock?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
@@ -761,19 +784,28 @@ class _BillsHistoryState extends State<BillsHistory> {
       await widget.controller.updateSaleOrder(
         items: docs.map((doc) {
           final data = doc.data();
-          return (transactionId: doc.id, productId: '${data['productId']}', oldQuantity: (data['quantity'] as num?)?.toInt() ?? 0, quantity: 0, unitPrice: (data['unitPrice'] as num?)?.toDouble() ?? 0);
+          return (
+            transactionId: doc.id,
+            productId: '${data['productId']}',
+            oldQuantity: (data['quantity'] as num?)?.toInt() ?? 0,
+            quantity: 0,
+            unitPrice: (data['unitPrice'] as num?)?.toDouble() ?? 0,
+          );
         }).toList(),
         party: '',
         city: '',
       );
     } on StateError catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message.toString())),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message.toString())));
       }
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not delete this order.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not delete this order.')),
+        );
+      }
     }
   }
 
@@ -816,7 +848,11 @@ class _BillsHistoryState extends State<BillsHistory> {
     bytes.addAll(generator.hr());
     bytes.addAll(
       generator.row([
-        PosColumn(text: 'No', width: 2, styles: ThermalReceiptPrinter.boldStyle),
+        PosColumn(
+          text: 'No',
+          width: 2,
+          styles: ThermalReceiptPrinter.boldStyle,
+        ),
         PosColumn(
           text: 'Cust',
           width: 3,
@@ -1143,47 +1179,74 @@ class _BillsHistoryState extends State<BillsHistory> {
                       children: [
                         TableRow(
                           decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHighest,
                           ),
                           children: const [
                             _OrderTableCell('Product', header: true),
-                            _OrderTableCell('Qty', header: true, alignRight: true),
-                            _OrderTableCell('Price', header: true, alignRight: true),
-                            _OrderTableCell('Amount', header: true, alignRight: true),
+                            _OrderTableCell(
+                              'Qty',
+                              header: true,
+                              alignRight: true,
+                            ),
+                            _OrderTableCell(
+                              'Price',
+                              header: true,
+                              alignRight: true,
+                            ),
+                            _OrderTableCell(
+                              'Amount',
+                              header: true,
+                              alignRight: true,
+                            ),
                           ],
                         ),
                         ...docs.map((doc) {
                           final data = doc.data();
-                          final qty = (data['quantity'] as num?)?.toDouble() ?? 0;
-                          final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
+                          final qty =
+                              (data['quantity'] as num?)?.toDouble() ?? 0;
+                          final price =
+                              (data['unitPrice'] as num?)?.toDouble() ?? 0;
                           return TableRow(
                             children: [
                               _OrderTableCell(productName(data)),
-                              _OrderTableCell('${qty.toInt()}', alignRight: true),
-                              _OrderTableCell(price.toStringAsFixed(2), alignRight: true),
-                              _OrderTableCell((qty * price).toStringAsFixed(2), alignRight: true),
+                              _OrderTableCell(
+                                '${qty.toInt()}',
+                                alignRight: true,
+                              ),
+                              _OrderTableCell(
+                                price.toStringAsFixed(2),
+                                alignRight: true,
+                              ),
+                              _OrderTableCell(
+                                (qty * price).toStringAsFixed(2),
+                                alignRight: true,
+                              ),
                             ],
                           );
                         }),
                       ],
                     ),
                   ),
-                  ...const <QueryDocumentSnapshot<Map<String, dynamic>>>[].map((doc) {
-                  final data = doc.data();
-                  final qty = (data['quantity'] as num?)?.toDouble() ?? 0;
-                  final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
-                  final mrp = (data['mrp'] as num?)?.toDouble() ?? price;
-                  return ListTile(
-                    title: Text(productName(data)),
-                    /* subtitle: Text(
+                  ...const <QueryDocumentSnapshot<Map<String, dynamic>>>[].map((
+                    doc,
+                  ) {
+                    final data = doc.data();
+                    final qty = (data['quantity'] as num?)?.toDouble() ?? 0;
+                    final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
+                    final mrp = (data['mrp'] as num?)?.toDouble() ?? price;
+                    return ListTile(
+                      title: Text(productName(data)),
+                      /* subtitle: Text(
                       'Order ID: ${entry.key}\nQty: ${qty.toInt()}  ·  MRP: ₹${mrp.toStringAsFixed(2)}  ·  Price: ₹${price.toStringAsFixed(2)}',
                     ),
                     ), */
-                    subtitle: Text(
-                      'Qty: ${qty.toInt()}  •  MRP: Rs ${mrp.toStringAsFixed(2)}  •  Price: Rs ${price.toStringAsFixed(2)}',
-                    ),
-                    trailing: Text('₹${(qty * price).toStringAsFixed(2)}'),
-                  );
+                      subtitle: Text(
+                        'Qty: ${qty.toInt()}  •  MRP: Rs ${mrp.toStringAsFixed(2)}  •  Price: Rs ${price.toStringAsFixed(2)}',
+                      ),
+                      trailing: Text('₹${(qty * price).toStringAsFixed(2)}'),
+                    );
                   }),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
@@ -1200,7 +1263,8 @@ class _BillsHistoryState extends State<BillsHistory> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: _OrderActionButton(
-                              onPressed: () => _deleteTodayOrder(entry.key, docs),
+                              onPressed: () =>
+                                  _deleteTodayOrder(entry.key, docs),
                               icon: Icons.delete_outline,
                               label: 'Delete',
                               color: Colors.red,
@@ -1210,11 +1274,8 @@ class _BillsHistoryState extends State<BillsHistory> {
                         ],
                         Expanded(
                           child: _OrderActionButton(
-                            onPressed: () => _printHistoryBill(
-                              context,
-                              entry.key,
-                              docs,
-                            ),
+                            onPressed: () =>
+                                _printHistoryBill(context, entry.key, docs),
                             icon: Icons.print_outlined,
                             label: 'Print',
                           ),
