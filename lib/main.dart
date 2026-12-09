@@ -419,6 +419,7 @@ class _InventoryHomeState extends State<InventoryHome> {
         ),
         Stock(products: products, adjust: adjust, language: productLanguage),
         PurchasePage(
+          controller: controller,
           products: products,
           submit: recordTransaction,
           recordExpense: recordExpense,
