@@ -31,7 +31,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
   void initState() {
     super.initState();
     catalog = widget.products;
-    subscription = widget.controller.products.listen((p) { if (mounted) setState(() => catalog = p); });
+    subscription = widget.controller.products.listen((p) { if (mounted) setState(() { catalog = p; for (final row in rows) { if (row.product == null) row.product = matchProduct(row.name); } }); });
   }
   @override
   void dispose() {
@@ -42,10 +42,23 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
   }
   void message(String s) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
   String clean(String s) => s.replaceFirst(RegExp(r'\s+\d+(?:\.\d+)?\s*/-.*$'), '').trim();
+  String key(String s) => clean(s).toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  Product? matchProduct(String name) {
+    final exact = Product.exactMatches(catalog, clean(name));
+    if (exact.length == 1) return exact.single;
+    if (exact.isNotEmpty) return null;
+    final input = key(name);
+    if (input.isEmpty) return null;
+    final matches = catalog.where((p) => [p.name, ...p.aliases].any((n) {
+      final candidate = key(n);
+      return candidate.isNotEmpty && (candidate == input ||
+        (candidate.split(' ').length >= 2 && input.startsWith('$candidate ')));
+    })).toList();
+    return matches.length == 1 ? matches.single : null;
+  }
   void add(String name, int qty, double rate) {
     final row = _Item(name, qty, rate);
-    final matches = Product.exactMatches(catalog, clean(name));
-    if (matches.length == 1) row.product = matches.single;
+    row.product = matchProduct(name);
     rows.add(row);
   }
   Future<void> scan() async {
@@ -60,21 +73,43 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
         if (!mounted) return;
         images.add(await file.readAsBytes());
         raw += '\n${result.text}';
-        final elements = result.blocks.expand((b) => b.lines).expand((l) => l.elements).toList()
-          ..sort((a,b) => a.boundingBox.center.dy.compareTo(b.boundingBox.center.dy));
-        final groups = <List<TextElement>>[];
-        for (final e in elements) {
-          if (groups.isEmpty || (groups.last.first.boundingBox.center.dy-e.boundingBox.center.dy).abs() > e.boundingBox.height*.65) {
-            groups.add([e]);
-          } else { groups.last.add(e); }
+        // Use the printed serial-number column as row anchors and compensate
+        // for the slope of each photographed row using the numeric columns.
+        final elements = result.blocks.expand((b) => b.lines).expand((l) => l.elements).toList();
+        final headers = elements.where((e) => e.text.toUpperCase() == 'ITEM').toList();
+        final rates = elements.where((e) => e.text.toUpperCase() == 'RATE').toList();
+        final amounts = elements.where((e) => e.text.toUpperCase() == 'AMOUNT').toList();
+        final boxes = elements.where((e) => e.text.toUpperCase() == 'BOX').toList();
+        if (headers.isEmpty || rates.isEmpty || amounts.isEmpty || boxes.isEmpty) {
+          message('Table headers not recognized. Use original image and add items manually.');
+          continue;
         }
-        for (final g in groups) {
-          g.sort((a,b) => a.boundingBox.left.compareTo(b.boundingBox.left));
-          final m = RegExp(r'^\s*\d+\s+(.+?)\s+(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*$').firstMatch(g.map((e)=>e.text).join(' ').replaceAll(',', ''));
-          if (m == null) continue;
-          final rate = double.parse(m[4]!);
-          final count = rate > 0 ? double.parse(m[5]!)/rate : 0;
-          add(m[1]!, (count-count.round()).abs()<.01 ? count.round() : 0, rate);
+        final h = headers.first.boundingBox;
+        final rateHeader = rates.first.boundingBox;
+        final amountHeader = amounts.first.boundingBox;
+        final boxHeader = boxes.first.boundingBox;
+        final slope = (amountHeader.center.dy - h.center.dy) / (amountHeader.center.dx - h.center.dx);
+        double y(TextElement e) => e.boundingBox.center.dy - slope * (e.boundingBox.center.dx - h.center.dx);
+        final serials = elements.where((e) => e.boundingBox.center.dx < h.left && y(e) > h.center.dy && RegExp(r'^\d{1,2}$').hasMatch(e.text)).toList()
+          ..sort((a,b) => y(a).compareTo(y(b)));
+        final rowGap = serials.length > 1 ? (y(serials.last)-y(serials.first))/(serials.length-1) : h.height*1.5;
+        for (final serial in serials) {
+          final n = int.parse(serial.text);
+          if (n < 1 || n > 25) continue;
+          final group = elements.where((e) => e.boundingBox.center.dx > serial.boundingBox.right && (y(e)-y(serial)).abs() < rowGap*.43).toList()
+            ..sort((a,b)=>a.boundingBox.left.compareTo(b.boundingBox.left));
+          final name = group.where((e)=>e.boundingBox.center.dx < boxHeader.left).map((e)=>e.text).join(' ');
+          if (name.isEmpty || !RegExp(r'[A-Za-z]').hasMatch(name)) continue;
+          double? numericNear(double x, double tolerance) {
+            final candidates = group.where((e)=> (e.boundingBox.center.dx-x).abs()<tolerance && double.tryParse(e.text.replaceAll(',', ''))!=null).toList()
+              ..sort((a,b)=>(a.boundingBox.center.dx-x).abs().compareTo((b.boundingBox.center.dx-x).abs()));
+            return candidates.isEmpty ? null : double.tryParse(candidates.first.text.replaceAll(',', ''));
+          }
+          final gap = (amountHeader.center.dx-rateHeader.center.dx).abs();
+          final rate = numericNear(rateHeader.center.dx,gap*.45) ?? 0;
+          final amount = numericNear(amountHeader.center.dx,gap*.45) ?? 0;
+          final count = rate > 0 ? amount/rate : 0;
+          add(name, count > 0 && (count-count.round()).abs()<.01 ? count.round() : 0, rate);
         }
       }
       if (mounted) message('Verify every row against the bill; add missing rows manually.');
@@ -114,6 +149,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget card(_Item r)=>Card(key:ObjectKey(r),child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[
+    if(r.product!=null) Text('Matched: ${r.product!.name}', style: const TextStyle(fontWeight: FontWeight.bold)),
     Row(children:[Expanded(child:Text(r.name)),IconButton(onPressed:()=>setState((){rows.remove(r);r.dispose();}),icon:const Icon(Icons.delete_outline))]),
     ProductSearchField(products:catalog,selected:catalog.where((p)=>p.id==r.product?.id).firstOrNull,language:widget.language,labelText:'Inventory product',hintText:'Link existing',subtitle:(p)=>p.name,onSelected:(p)=>setState((){r.product=p;r.remember=true;})),
     if(r.product==null)TextButton(onPressed:()=>create(r),child:const Text('Create product')),
@@ -130,9 +166,10 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     TextField(controller:supplier,decoration:const InputDecoration(labelText:'Supplier')),
     TextField(controller:bill,decoration:const InputDecoration(labelText:'Bill number')),
     TextButton(onPressed:()async{final d=await showDatePicker(context:context,firstDate:DateTime(2020),lastDate:DateTime(2100),initialDate:date);if(d!=null&&mounted)setState(()=>date=d);},child:Text(date.toString().split(' ').first)),
-    const Text('Matched products'),
+    Text('Matched products (${rows.where((r)=>r.product!=null).length})'),
+    if(rows.every((r)=>r.product==null)) const Text('No confirmed matches yet. Link existing products below.'),
     for(final r in rows.where((r)=>r.product!=null))card(r),
-    const Text('Unmatched products'),
+    Text('Unmatched products (${rows.where((r)=>r.product==null).length})'),
     for(final r in rows.where((r)=>r.product==null))card(r),
     TextField(controller:manual,decoration:const InputDecoration(labelText:'Missing product name')),
     OutlinedButton(onPressed:()=>setState((){if(manual.text.trim().isNotEmpty){add(manual.text.trim(),0,0);manual.clear();}}),child:const Text('Add item manually')),
