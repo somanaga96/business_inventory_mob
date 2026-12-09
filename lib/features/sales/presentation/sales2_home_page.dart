@@ -1,5 +1,6 @@
 import '../../../app_exports.dart';
 import '../../bills/presentation/bills_page.dart';
+import '../../history/presentation/cumulative_history_page.dart';
 
 /// Restricted workspace for the second sales account.
 /// Inventory quantities are visible, but buying costs and stock values are not.
@@ -135,18 +136,19 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
         language: widget.language,
         showLastCompletedOrder: true,
       ),
+      CumulativeHistoryPage(controller: widget.controller, products: widget.products, showAmounts: false, language: widget.language),
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(['Home', 'Inventory', 'Place order'][tab])),
+      appBar: AppBar(title: Text(['Home', 'Inventory', 'Place order', 'Sales cumulative'][tab])),
       drawer: Drawer(
         child: SafeArea(child: ListView(children: [
           const ListTile(leading: Icon(Icons.person_outline), title: Text('Sales 2')),
           const Divider(),
-          for (final entry in ['Home', 'Inventory', 'Orders'].asMap().entries)
+          for (final entry in ['Home', 'Inventory', 'Orders', 'Sales cumulative'].asMap().entries)
             ListTile(
               selected: tab == entry.key,
-              leading: Icon([Icons.home_outlined, Icons.inventory_2_outlined, Icons.receipt_long_outlined][entry.key]),
+              leading: Icon([Icons.home_outlined, Icons.inventory_2_outlined, Icons.receipt_long_outlined, Icons.bar_chart_outlined][entry.key]),
               title: Text(entry.value),
               onTap: () { setState(() => tab = entry.key); Navigator.pop(context); },
             ),
@@ -184,6 +186,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
             selectedIcon: Icon(Icons.receipt_long),
             label: 'Orders',
           ),
+          NavigationDestination(icon: Icon(Icons.bar_chart_outlined), label: 'Cumulative'),
         ],
       ),
       floatingActionButton: tab != 1
