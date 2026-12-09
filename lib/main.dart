@@ -767,6 +767,7 @@ class _InventoryHomeState extends State<InventoryHome> {
   }
 
   Future<void> addProduct() async {
+    final aliases = TextEditingController();
     final name = TextEditingController(),
         tamilName = TextEditingController(),
         marathiName = TextEditingController(),
@@ -801,6 +802,15 @@ class _InventoryHomeState extends State<InventoryHome> {
                 field(name, 'Product name (English)'),
                 field(tamilName, 'Product name (Tamil)'),
                 field(marathiName, 'Product name (Marathi)'),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextField(
+                    controller: aliases,
+                    minLines: 2,
+                    maxLines: 6,
+                    decoration: const InputDecoration(labelText: 'Product aliases', helperText: 'One supplier name per line', border: OutlineInputBorder()),
+                  ),
+                ),
                 field(category, 'Category'),
                 field(imageUrl, 'Image URL'),
                 field(min, 'Low stock level', true),
@@ -819,6 +829,7 @@ class _InventoryHomeState extends State<InventoryHome> {
       },
     );
     if (save == true && name.text.trim().isNotEmpty) {
+      try {
       await controller.addProduct(
         name: name.text.trim(),
         category: category.text.trim(),
@@ -828,7 +839,11 @@ class _InventoryHomeState extends State<InventoryHome> {
         imageUrl: imageUrl.text,
         tamilName: tamilName.text,
         marathiName: marathiName.text,
+        aliases: Product.cleanAliases(aliases.text.split('\n')),
       );
+      } on StateError catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+      }
     }
   }
 
@@ -888,6 +903,7 @@ class _InventoryHomeState extends State<InventoryHome> {
   );
 
   Future<void> editProduct(Product p) async {
+    final aliases = TextEditingController(text: p.aliases.join('\n'));
     final name = TextEditingController(text: p.name);
     final tamilName = TextEditingController(text: p.tamilName ?? '');
     final marathiName = TextEditingController(text: p.marathiName ?? '');
@@ -906,6 +922,15 @@ class _InventoryHomeState extends State<InventoryHome> {
               field(name, 'Product name (English)'),
               field(tamilName, 'Product name (Tamil)'),
               field(marathiName, 'Product name (Marathi)'),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextField(
+                    controller: aliases,
+                    minLines: 2,
+                    maxLines: 6,
+                    decoration: const InputDecoration(labelText: 'Product aliases', helperText: 'One supplier name per line', border: OutlineInputBorder()),
+                  ),
+                ),
               field(category, 'Category'),
               field(image, 'Image URL'),
               field(cost, 'Price', true),
@@ -926,6 +951,7 @@ class _InventoryHomeState extends State<InventoryHome> {
       ),
     );
     if (ok == true) {
+      try {
       await controller.updateProduct(
         product: p,
         name: name.text.trim(),
@@ -935,7 +961,11 @@ class _InventoryHomeState extends State<InventoryHome> {
         imageUrl: image.text.trim(),
         tamilName: tamilName.text,
         marathiName: marathiName.text,
+        aliases: Product.cleanAliases(aliases.text.split('\n')),
       );
+      } on StateError catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+      }
     }
   }
 
