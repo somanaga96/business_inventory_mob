@@ -13,6 +13,7 @@ class ProductSearchField extends StatelessWidget {
     required this.onSelected,
     this.selected,
     this.subtitle,
+    this.compareProducts,
     this.labelText = 'Product',
     this.hintText = 'Search product or number',
   });
@@ -21,6 +22,7 @@ class ProductSearchField extends StatelessWidget {
   final ProductNameLanguage language;
   final Product? selected;
   final String Function(Product)? subtitle;
+  final Comparator<Product>? compareProducts;
   final ValueChanged<Product> onSelected;
   final String labelText;
   final String hintText;
@@ -40,7 +42,7 @@ class ProductSearchField extends StatelessWidget {
             .toLowerCase()
             .contains(query);
       }).toList();
-      matches.sort((a, b) => (a.productNumber ?? 1 << 31).compareTo(
+      matches.sort(compareProducts ?? (a, b) => (a.productNumber ?? 1 << 31).compareTo(
             b.productNumber ?? 1 << 31,
           ));
       return matches;
