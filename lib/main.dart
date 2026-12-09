@@ -38,7 +38,7 @@ Future<void> main() async {
   runApp(const InventoryProApp());
 }
 
-enum UserRole { admin, sales, sales2 }
+enum UserRole { admin, sales1, sales2 }
 
 class AppUser {
   const AppUser({required this.username, required this.role});
@@ -73,7 +73,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
       themeMode = savedDarkTheme == true ? ThemeMode.dark : ThemeMode.light;
       currentUser = switch (username) {
         'admin' => const AppUser(username: 'admin', role: UserRole.admin),
-        'sales' => const AppUser(username: 'sales', role: UserRole.sales),
+        'sales' || 'sales1' => const AppUser(username: 'sales1', role: UserRole.sales1),
         'sales2' => const AppUser(username: 'sales2', role: UserRole.sales2),
         _ => null,
       };
@@ -150,9 +150,9 @@ class _LoginPageState extends State<LoginPage> {
         username: 'admin',
         role: UserRole.admin,
       ),
-      ('sales', 'sales567') => const AppUser(
-        username: 'sales',
-        role: UserRole.sales,
+      ('sales1', 'sales567') => const AppUser(
+        username: 'sales1',
+        role: UserRole.sales1,
       ),
       ('sales2', 'sales123') => const AppUser(
         username: 'sales2',
@@ -231,7 +231,7 @@ class _LoginPageState extends State<LoginPage> {
                   child: Padding(
                     padding: EdgeInsets.all(14),
                     child: Text(
-                      'Sales login details\nUsername: sales\nPassword: sales567',
+                      'Sales accounts: sales1 and sales2',
                     ),
                   ),
                 ),
@@ -319,9 +319,10 @@ class _InventoryHomeState extends State<InventoryHome> {
           controller: controller,
           language: productLanguage,
           onLogout: widget.onLogout,
+          onLanguageChanged: (language) => setState(() => productLanguage = language),
         );
       }
-      final isSalesUser = widget.user.role == UserRole.sales;
+      final isSalesUser = widget.user.role == UserRole.sales1;
       if (isSalesUser) {
         return Scaffold(
           appBar: AppBar(title: const Text('Orders')),
@@ -336,7 +337,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                       child: Icon(Icons.person_outline, color: Colors.white),
                     ),
                     title: Text(
-                      'Sales account',
+                      'Sales 1',
                       style: TextStyle(fontWeight: FontWeight.w800),
                     ),
                     subtitle: Text('Orders only'),
