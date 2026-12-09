@@ -43,14 +43,20 @@ class Product {
     final normalized = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
     if (normalized.contains('sprite') ||
         normalized.contains('thumsup') ||
-        normalized.contains('thumbsup')) return 28;
-    if (normalized.contains('jeera')) return 24;
+        normalized.contains('thumbsup')) {
+      return 28;
+    }
+    if (normalized.contains('jeera')) {
+      return 24;
+    }
     if (normalized.contains('egg') ||
         normalized.contains('sting') ||
         normalized.contains('mirinda') ||
         normalized.contains('mango') ||
         normalized.contains('slice') ||
-        normalized.contains('nimbu')) return 30;
+        normalized.contains('nimbu')) {
+      return 30;
+    }
     return null;
   }
 

@@ -47,8 +47,21 @@ class _StockState extends State<Stock> {
           [p.productNumber?.toString() ?? '', p.name, p.category, p.quantity,
             double.parse(p.cost.toStringAsFixed(2)),
             double.parse((p.quantity * p.cost).toStringAsFixed(2))],
-        ['', 'Total', '', products.fold<int>(0, (sum, p) => sum + p.quantity),
-          '', double.parse(products.fold<double>(0, (sum, p) => sum + p.quantity * p.cost).toStringAsFixed(2))],
+        [
+          '',
+          'Total',
+          '',
+          products.fold<int>(0, (totalQuantity, p) => totalQuantity + p.quantity),
+          '',
+          double.parse(
+            products
+                .fold<double>(
+                  0,
+                  (totalValue, p) => totalValue + p.quantity * p.cost,
+                )
+                .toStringAsFixed(2),
+          ),
+        ],
       ];
       final List<int> bytes;
       final String extension;

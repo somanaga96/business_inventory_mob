@@ -104,8 +104,11 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
         fileNameOverrides: ['inventory_history_${_formatDate(date).replaceAll('/', '-') }.$ext'],
       ));
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not export inventory history')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not export inventory history')),
+        );
+      }
     }
   }
 
@@ -213,8 +216,8 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
             List<int> metrics(Product product) {
               final entries = daily[product.id] ?? [];
               int units(String type) => entries.where((e) => _type(e) == type)
-                  .fold<int>(0, (sum, e) => sum + _quantity(e));
-              final net = entries.fold<int>(0, (sum, e) => sum + _change(e));
+                  .fold<int>(0, (total, e) => total + _quantity(e));
+              final net = entries.fold<int>(0, (total, e) => total + _change(e));
               final closing = stockAtDate[product.id] ?? 0;
               final purchase = units('purchase');
               final sale = units('sale');

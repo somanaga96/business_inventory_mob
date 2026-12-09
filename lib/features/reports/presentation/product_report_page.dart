@@ -200,8 +200,11 @@ class _ProductReportPageState extends State<ProductReportPage> {
         fileNameOverrides: ['product_report.$ext'],
       ));
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not export report')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not export report')),
+        );
+      }
     }
   }
 
@@ -357,7 +360,7 @@ class _ProductReportPageState extends State<ProductReportPage> {
               final estimatedProfit = soldAmount - soldQuantity * selectedProduct.cost;
               final margin = soldAmount > 0 ? estimatedProfit / soldAmount * 100 : null;
               int movement(String type) => other.where((e) => _type(e) == type)
-                  .fold<int>(0, (sum, e) => sum + _quantity(e));
+                  .fold<int>(0, (total, e) => total + _quantity(e));
               String? trays(int units) => selectedProduct.trayLabelFor(units);
               final traySize = selectedProduct.unitsPerTray;
               const green = Color(0xFF168B57);
