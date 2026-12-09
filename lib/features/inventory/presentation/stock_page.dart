@@ -1,4 +1,6 @@
 import '../../../app_exports.dart';
+import 'package:excel_plus/excel_plus.dart' as xlsx;
+import 'package:pdf/widgets.dart' as pw;
 
 class Stock extends StatefulWidget {
   const Stock({
@@ -17,6 +19,90 @@ class Stock extends StatefulWidget {
 
 class _StockState extends State<Stock> {
   String query = '';
+
+  Future<void> _export(List<Product> products) async {
+    final format = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in ['PDF', 'Excel', 'CSV'])
+              ListTile(
+                leading: Icon(option == 'PDF'
+                    ? Icons.picture_as_pdf_outlined
+                    : Icons.table_chart_outlined),
+                title: Text('Export $option'),
+                onTap: () => Navigator.pop(sheet, option),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (format == null || !mounted) return;
+    try {
+      final rows = <List<dynamic>>[
+        ['Product No', 'Product', 'Category', 'Quantity', 'Avg cost (Rs)', 'Stock value (Rs)'],
+        for (final p in products)
+          [p.productNumber?.toString() ?? '', p.name, p.category, p.quantity,
+            double.parse(p.cost.toStringAsFixed(2)),
+            double.parse((p.quantity * p.cost).toStringAsFixed(2))],
+        ['', 'Total', '', products.fold<int>(0, (sum, p) => sum + p.quantity),
+          '', double.parse(products.fold<double>(0, (sum, p) => sum + p.quantity * p.cost).toStringAsFixed(2))],
+      ];
+      final List<int> bytes;
+      final String extension;
+      final String mime;
+      if (format == 'PDF') {
+        final pdf = pw.Document();
+        pdf.addPage(pw.MultiPage(
+          build: (_) => [
+            pw.Text('Current inventory', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 12),
+            pw.TableHelper.fromTextArray(
+              headers: rows.first.map((v) => '$v').toList(),
+              data: rows.skip(1).toList(),
+              cellStyle: const pw.TextStyle(fontSize: 8),
+            ),
+          ],
+        ));
+        bytes = await pdf.save();
+        extension = 'pdf';
+        mime = 'application/pdf';
+      } else if (format == 'Excel') {
+        final book = xlsx.Excel.createExcel();
+        final sheet = book['Inventory'];
+        for (final row in rows) {
+          sheet.appendRow(row.map((v) => v is int
+              ? xlsx.IntCellValue(v)
+              : v is double
+              ? xlsx.DoubleCellValue(v)
+              : xlsx.TextCellValue('$v')).toList());
+        }
+        bytes = book.encode() ?? (throw StateError('Could not create Excel file'));
+        extension = 'xlsx';
+        mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      } else {
+        bytes = utf8.encode(csv.encode(rows.map((row) => row.map((v) {
+          if (v is String && RegExp(r'^\s*[=+@-]').hasMatch(v)) return "'$v";
+          return v;
+        }).toList()).toList()));
+        extension = 'csv';
+        mime = 'text/csv';
+      }
+      if (!mounted) return;
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(Uint8List.fromList(bytes), mimeType: mime)],
+        fileNameOverrides: ['inventory.$extension'],
+      ));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not export inventory.')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +151,12 @@ class _StockState extends State<Stock> {
             prefixIcon: Icon(Icons.search),
             border: OutlineInputBorder(),
           ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: inStockProducts.isEmpty ? null : () => _export(inStockProducts),
+          icon: const Icon(Icons.download_outlined),
+          label: const Text('Export'),
         ),
         const SizedBox(height: 12),
         if (inStockProducts.isEmpty)
