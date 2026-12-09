@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../../app_exports.dart';
 
 import 'package:excel_plus/excel_plus.dart' as xlsx;
@@ -9,7 +10,11 @@ class BillsHistory extends StatefulWidget {
     required this.controller,
     required this.products,
     required this.language,
+    this.todayOnly = false,
+    this.readOnly = false,
   });
+  final bool todayOnly;
+  final bool readOnly;
   final InventoryController controller;
   final List<Product> products;
   final ProductNameLanguage language;
@@ -19,6 +24,26 @@ class BillsHistory extends StatefulWidget {
 
 class _BillsHistoryState extends State<BillsHistory> {
   DateTime selectedDate = DateTime.now();
+  Timer? _dayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.todayOnly) {
+      _dayTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        final now = DateTime.now();
+        if (!sameDay(selectedDate, now)) {
+          setState(() => selectedDate = now);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _dayTimer?.cancel();
+    super.dispose();
+  }
   String productName(Map<String, dynamic> data) {
     final productId = data['productId']?.toString();
     for (final product in widget.products) {
@@ -1008,6 +1033,8 @@ class _BillsHistoryState extends State<BillsHistory> {
         final rawDate = data['transactionDate'] ?? data['createdAt'];
         final date = rawDate is Timestamp ? rawDate.toDate() : null;
         if (date == null || !sameDay(date, selectedDate)) continue;
+        if (widget.todayOnly && !sameDay(date, DateTime.now())) continue;
+        if (widget.todayOnly && '${data['type'] ?? ''}'.toLowerCase() != 'sale') continue;
         final bill = '${data['note'] ?? ''}'.trim();
         if (bill.isEmpty) continue;
         grouped.putIfAbsent(bill, () => []).add(doc);
@@ -1033,7 +1060,9 @@ class _BillsHistoryState extends State<BillsHistory> {
             style: TextStyle(color: Color(0xFF8493AD)),
           ),
           const SizedBox(height: 18),
-          Row(
+          if (widget.todayOnly)
+            ListTile(leading: const Icon(Icons.today), title: Text('Today - ${dateLabel(selectedDate)}'))
+          else Row(
             children: [
               IconButton.outlined(
                 onPressed: () => changeSelectedDate(-1),
@@ -1068,7 +1097,7 @@ class _BillsHistoryState extends State<BillsHistory> {
             ],
           ),
           const SizedBox(height: 10),
-          Row(
+          if (!widget.readOnly) Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
@@ -1250,7 +1279,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                       trailing: Text('₹${(qty * price).toStringAsFixed(2)}'),
                     );
                   }),
-                  Padding(
+                  if (!widget.readOnly) Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                     child: Row(
                       children: [
