@@ -11,6 +11,7 @@ class Sales2HomePage extends StatefulWidget {
     required this.controller,
     required this.language,
     required this.onLogout,
+    required this.onLanguageChanged,
   });
 
   final List<Product> products;
@@ -28,6 +29,7 @@ class Sales2HomePage extends StatefulWidget {
   final InventoryController controller;
   final ProductNameLanguage language;
   final VoidCallback onLogout;
+  final ValueChanged<ProductNameLanguage> onLanguageChanged;
 
   @override
   State<Sales2HomePage> createState() => _Sales2HomePageState();
@@ -49,59 +51,15 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
       ].whereType<String>().join(' ').toLowerCase();
       return search.contains(query.trim().toLowerCase());
     }).toList();
-    final inStock = widget.products
-        .where((product) => product.quantity > 0)
-        .length;
 
     final pages = [
       ResponsivePage(
         bottomPaddingFactor: .12,
         children: [
-          const Text(
-            'Home',
-            style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
-          ),
+          const Text('Sales 2', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          const Text(
-            'Sales workspace',
-            style: TextStyle(color: Color(0xFF8493AD)),
-          ),
-          const SizedBox(height: 20),
-          Card(
-            child: ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-              title: const Text('Sales 2'),
-              subtitle: const Text(
-                'Place orders and check stock availability.',
-              ),
-              trailing: IconButton(
-                tooltip: 'Logout',
-                onPressed: widget.onLogout,
-                icon: const Icon(Icons.logout),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _CountCard(
-                  label: 'Products',
-                  value: '${widget.products.length}',
-                  icon: Icons.inventory_2_outlined,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _CountCard(
-                  label: 'Available',
-                  value: '$inStock',
-                  icon: Icons.check_circle_outline,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
+          const Text('Place orders and check stock availability.'),
+          const SizedBox(height: 24),
           FilledButton.icon(
             onPressed: () => setState(() => tab = 2),
             icon: const Icon(Icons.add_shopping_cart_outlined),
@@ -181,6 +139,31 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
 
     return Scaffold(
       appBar: AppBar(title: Text(['Home', 'Inventory', 'Place order'][tab])),
+      endDrawer: Drawer(
+        child: SafeArea(child: ListView(children: [
+          const ListTile(leading: Icon(Icons.person_outline), title: Text('Sales 2')),
+          const Divider(),
+          for (final entry in ['Home', 'Inventory', 'Orders'].asMap().entries)
+            ListTile(
+              selected: tab == entry.key,
+              leading: Icon([Icons.home_outlined, Icons.inventory_2_outlined, Icons.receipt_long_outlined][entry.key]),
+              title: Text(entry.value),
+              onTap: () { setState(() => tab = entry.key); Navigator.pop(context); },
+            ),
+          const Divider(),
+          const ListTile(leading: Icon(Icons.translate), title: Text('Product name language')),
+          for (final language in ProductNameLanguage.values)
+            ListTile(
+              title: Text(language.label),
+              selected: widget.language == language,
+              trailing: widget.language == language ? const Icon(Icons.check) : null,
+              onTap: () { widget.onLanguageChanged(language); Navigator.pop(context); },
+            ),
+          const Divider(),
+          ListTile(leading: const Icon(Icons.logout), title: const Text('Logout'),
+            onTap: () { Navigator.pop(context); widget.onLogout(); }),
+        ])),
+      ),
       body: SafeArea(child: pages[tab]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
@@ -203,7 +186,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
           ),
         ],
       ),
-      floatingActionButton: tab == 2
+      floatingActionButton: tab != 1
           ? null
           : FloatingActionButton.extended(
               onPressed: () => setState(() => tab = 2),
@@ -213,35 +196,4 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
     );
   }
-}
-
-class _CountCard extends StatelessWidget {
-  const _CountCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: primary),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 24),
-          ),
-          Text(label, style: const TextStyle(color: Color(0xFF8493AD))),
-        ],
-      ),
-    ),
-  );
 }
