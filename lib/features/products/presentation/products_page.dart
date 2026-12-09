@@ -25,7 +25,7 @@ class _ProductsState extends State<Products> {
   Widget build(BuildContext context) {
     final categories = widget.products.map((p) => p.category).toSet().toList()..sort();
     final visible = widget.products.where((p) {
-      final search = '${p.name} ${p.tamilName ?? ''} ${p.marathiName ?? ''} ${p.category}'.toLowerCase();
+      final search = '${p.name} ${p.tamilName ?? ''} ${p.marathiName ?? ''} ${p.category} ${p.aliases.join(' ')}'.toLowerCase();
       return (category == null || p.category == category) && search.contains(query.toLowerCase());
     }).toList()
       ..sort((a, b) {
@@ -142,7 +142,7 @@ class ProductTile extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
       subtitle: Text(
-        '${product.category} · ₹${product.cost.toStringAsFixed(2)} avg. cost',
+        '${product.category} · ₹${product.cost.toStringAsFixed(2)} avg. cost${product.aliases.isEmpty ? '' : '\nAliases: ${product.aliases.join(', ')}'}',
       ),
       trailing:
           actions ??
