@@ -36,6 +36,7 @@ class InventoryController {
     String? imageUrl,
     String? tamilName,
     String? marathiName,
+    List<String>? aliases,
   }) => _dataSource.addProduct(
     name: name,
     category: category,
@@ -45,6 +46,7 @@ class InventoryController {
     imageUrl: imageUrl,
     tamilName: tamilName,
     marathiName: marathiName,
+    aliases: aliases,
   );
   Future<void> assignMissingProductNumbers(List<Product> products) =>
       _dataSource.assignMissingProductNumbers(products);
@@ -59,6 +61,7 @@ class InventoryController {
     String? imageUrl,
     String? tamilName,
     String? marathiName,
+    List<String>? aliases,
   }) => _dataSource.updateProduct(
     product: product,
     name: name,
@@ -68,6 +71,7 @@ class InventoryController {
     imageUrl: imageUrl,
     tamilName: tamilName,
     marathiName: marathiName,
+    aliases: aliases,
   );
   Future<void> deleteProduct(Product product) =>
       _dataSource.deleteProduct(product);
