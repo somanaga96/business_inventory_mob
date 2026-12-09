@@ -1,8 +1,10 @@
 import '../../../app_exports.dart';
+import 'bulk_purchase_page.dart';
 
 class PurchasePage extends StatefulWidget {
-  const PurchasePage({super.key, required this.products, required this.submit, required this.recordExpense, required this.language});
+  const PurchasePage({super.key, required this.products, required this.submit, required this.recordExpense, required this.language, this.controller});
   final List<Product> products;
+  final InventoryController? controller;
   final ProductNameLanguage language;
   final Future<void> Function(
     Product,
@@ -213,6 +215,10 @@ class _PurchasePageState extends State<PurchasePage> {
                     if (value != null) setState(() => type = value);
                   },
                 ),
+                if (type == 'Purchase' && widget.controller != null) ...[
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(onPressed: saving ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BulkPurchasePage(controller: widget.controller!, products: widget.products, language: widget.language))), icon: const Icon(Icons.document_scanner_outlined), label: const Text('Bulk purchase / Scan bill')),
+                ],
                 const SizedBox(height: 14),
                 if (type == 'Expense') ...[
                   TextField(
