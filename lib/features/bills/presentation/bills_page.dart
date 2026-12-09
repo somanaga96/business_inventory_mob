@@ -725,7 +725,11 @@ class _BillsState extends State<Bills> {
                     .toList(),
                 selected: selectedProduct,
                 language: widget.language,
-                subtitle: (item) => '${availableQuantity(item)} available',
+                subtitle: (item) {
+                  final units = availableQuantity(item);
+                  final trays = item.trayLabelFor(units);
+                  return trays == null ? '$units available' : '$units available · $trays';
+                },
                 onSelected: (item) {
                   _collapseDetails();
                   setState(() => product = item);
