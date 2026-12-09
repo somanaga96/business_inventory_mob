@@ -43,6 +43,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
   @override
   Widget build(BuildContext context) {
     final visibleProducts = widget.products.where((product) {
+      if (product.quantity <= 0) return false;
       final search = [
         product.productNumber?.toString(),
         product.name,
