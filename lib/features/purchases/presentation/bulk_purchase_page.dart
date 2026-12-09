@@ -49,17 +49,17 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     rows.add(row);
   }
   Future<void> scan() async {
-    final files = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: true, withData: true);
-    if (files == null || !mounted) return;
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isEmpty || !mounted) return;
     setState(() => busy = true);
     final reader = TextRecognizer(script: TextRecognitionScript.latin);
     try {
-      for (final file in files.files) {
+      for (final file in files) {
         if (file.path == null) continue;
         final result = await reader.processImage(InputImage.fromFilePath(file.path!));
         if (!mounted) return;
-        if (file.bytes != null) images.add(file.bytes!);
-        raw += '\n' + result.text;
+        images.add(await file.readAsBytes());
+        raw += '\n${result.text}';
         final elements = result.blocks.expand((b) => b.lines).expand((l) => l.elements).toList()
           ..sort((a,b) => a.boundingBox.center.dy.compareTo(b.boundingBox.center.dy));
         final groups = <List<TextElement>>[];
@@ -137,7 +137,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     TextField(controller:manual,decoration:const InputDecoration(labelText:'Missing product name')),
     OutlinedButton(onPressed:()=>setState((){if(manual.text.trim().isNotEmpty){add(manual.text.trim(),0,0);manual.clear();}}),child:const Text('Add item manually')),
     TextField(controller:expected,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Printed bill total (exclude previous balance)')),
-    Text('Calculated total: Rs '+total.toStringAsFixed(2)),
+    Text('Calculated total: Rs ${total.toStringAsFixed(2)}'),
     FilledButton(onPressed:busy?null:save,child:const Text('Confirm and save all purchases')),
   ]))));
 }
