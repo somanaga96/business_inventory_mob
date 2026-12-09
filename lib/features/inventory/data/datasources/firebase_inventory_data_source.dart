@@ -182,13 +182,16 @@ class FirebaseInventoryDataSource {
     String? imageUrl,
     String? tamilName,
     String? marathiName,
+    List<String>? aliases,
   }) async {
+    await _validateAliases(name, tamilName, marathiName, aliases ?? const []);
     final productNumber = await _reserveProductNumbers(1).then((numbers) => numbers.single);
     final inventory = _firestore.collection('inventory').doc();
     final batch = _firestore.batch();
     final image = imageUrl?.trim();
     batch.set(inventory, {
       'name': name,
+      'aliases': Product.cleanAliases(aliases ?? const []),
       'productNumber': productNumber,
       if (tamilName?.trim().isNotEmpty ?? false) 'tamilName': tamilName!.trim(),
       if (marathiName?.trim().isNotEmpty ?? false) 'marathiName': marathiName!.trim(),
@@ -287,10 +290,13 @@ class FirebaseInventoryDataSource {
     String? imageUrl,
     String? tamilName,
     String? marathiName,
+    List<String>? aliases,
   }) async {
     final image = imageUrl?.trim();
+    await _validateAliases(name, tamilName, marathiName, aliases ?? product.aliases, excludeId: product.id);
     final productData = {
       'name': name,
+      if (aliases != null) 'aliases': Product.cleanAliases(aliases),
       'tamilName': tamilName?.trim() ?? '',
       'marathiName': marathiName?.trim() ?? '',
       'category': category,
@@ -303,6 +309,16 @@ class FirebaseInventoryDataSource {
       'price': cost,
     };
     await _firestore.collection('inventory').doc(product.id).update(inventoryData);
+  }
+
+  Future<void> _validateAliases(String name, String? tamilName, String? marathiName, List<String> aliases, {String? excludeId}) async {
+    final snapshot = await _firestore.collection('inventory').get();
+    final others = snapshot.docs.where((doc) => doc.id != excludeId).map(Product.fromFirestore).toList();
+    final names = [name, tamilName ?? '', marathiName ?? '', ...aliases];
+    for (final value in names.where((v) => v.trim().isNotEmpty)) {
+      final matches = Product.exactMatches(others, value);
+      if (matches.isNotEmpty) throw StateError('Name or alias "$value" already belongs to ${matches.first.name}.');
+    }
   }
 
   Future<void> deleteProduct(Product product) async {
