@@ -1,4 +1,6 @@
 import '../../../app_exports.dart';
+import 'package:excel_plus/excel_plus.dart' as xlsx;
+import 'package:pdf/widgets.dart' as pw;
 
 /// Reconstructs the closing quantity for every current product on a past date.
 class InventoryHistoryPage extends StatefulWidget {
@@ -53,6 +55,58 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
       lastDate: DateTime.now(),
     );
     if (value != null) setState(() => selectedDate = value);
+  }
+
+  Future<void> _export(List<List<dynamic>> rows, DateTime date) async {
+    final format = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final option in ['PDF', 'Excel', 'CSV'])
+          ListTile(title: Text('Export $option'), onTap: () => Navigator.pop(sheet, option)),
+      ])),
+    );
+    if (format == null || !mounted) return;
+    try {
+      final List<int> bytes;
+      final String ext;
+      final String mime;
+      if (format == 'PDF') {
+        final doc = pw.Document();
+        doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4.landscape, build: (_) => [
+          pw.Text('Inventory history - ${_formatDate(date)}'),
+          pw.SizedBox(height: 12),
+          pw.TableHelper.fromTextArray(
+            headers: rows.first.map((v) => '$v').toList(),
+            data: rows.skip(1).map((row) => row.map((v) => '$v'.replaceAll('₹', 'Rs ')).toList()).toList(),
+            cellStyle: const pw.TextStyle(fontSize: 8),
+            headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+          ),
+        ]));
+        bytes = await doc.save();
+        ext = 'pdf'; mime = 'application/pdf';
+      } else if (format == 'Excel') {
+        final book = xlsx.Excel.createExcel();
+        final sheet = book['Inventory history'];
+        for (final row in rows) {
+          sheet.appendRow(row.map((v) => v is int ? xlsx.IntCellValue(v)
+            : v is double ? xlsx.DoubleCellValue(v) : xlsx.TextCellValue('$v')).toList());
+        }
+        bytes = book.encode() ?? (throw StateError('Excel export failed'));
+        ext = 'xlsx'; mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      } else {
+        bytes = utf8.encode(csv.encode(rows.map((row) => row.map((v) =>
+          v is String && RegExp(r'^\s*[=+@-]').hasMatch(v) ? "'$v" : v).toList()).toList()));
+        ext = 'csv'; mime = 'text/csv';
+      }
+      if (!mounted) return;
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(Uint8List.fromList(bytes), mimeType: mime)],
+        fileNameOverrides: ['inventory_history_${_formatDate(date).replaceAll('/', '-') }.$ext'],
+      ));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not export inventory history')));
+    }
   }
 
   @override
@@ -115,6 +169,8 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
               for (final product in widget.products)
                 product.id: product.quantity,
             };
+            final selectedStart = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
+            final daily = <String, List<Map<String, dynamic>>>{};
             for (final document in snapshot.data!.docs) {
               final entry = document.data();
               final productId = entry['productId']?.toString();
@@ -123,6 +179,9 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
                   date == null ||
                   !stockAtDate.containsKey(productId)) {
                 continue;
+              }
+              if (!date.isBefore(selectedStart) && date.isBefore(selectedEnd)) {
+                daily.putIfAbsent(productId, () => []).add(entry);
               }
               if (!date.isBefore(selectedEnd)) {
                 stockAtDate[productId] =
@@ -151,59 +210,72 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
               (total, product) => total + (stockAtDate[product.id] ?? 0),
             );
 
+            List<int> metrics(Product product) {
+              final entries = daily[product.id] ?? [];
+              int units(String type) => entries.where((e) => _type(e) == type)
+                  .fold<int>(0, (sum, e) => sum + _quantity(e));
+              final net = entries.fold<int>(0, (sum, e) => sum + _change(e));
+              final closing = stockAtDate[product.id] ?? 0;
+              final purchase = units('purchase');
+              final sale = units('sale');
+              final damage = units('damage');
+              final stolen = units('stolen');
+              final returned = units('return');
+              final adjustment = net - (purchase - sale - damage - stolen + returned);
+              return [closing - net, purchase, sale, damage, stolen, returned, adjustment, closing];
+            }
+            const labels = ['Opening', 'Purchased', 'Sold', 'Damage', 'Stolen', 'Returns', 'Other net', 'Closing'];
+            final rows = <List<dynamic>>[
+              ['Date', 'Product no', 'Product', 'Category', ...labels, 'Units per tray', 'Closing trays'],
+              for (final product in visible)
+                [_formatDate(selectedDate), product.productNumber ?? '', product.name, product.category,
+                  ...metrics(product), product.unitsPerTray ?? '',
+                  product.unitsPerTray == null ? '' : double.parse(((stockAtDate[product.id] ?? 0) / product.unitsPerTray!).toStringAsFixed(2))],
+            ];
             return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Card(
-                  child: ListTile(
-                    leading: const Icon(
-                      Icons.inventory_2_outlined,
-                      color: primary,
-                    ),
-                    title: Text(
-                      '$totalUnits units in ${visible.length} products',
-                    ),
-                    subtitle: Text(
-                      'Closing stock on ${_formatDate(selectedDate)}',
-                    ),
-                  ),
+                Card(child: ListTile(
+                  leading: const Icon(Icons.inventory_2_outlined, color: primary),
+                  title: Text('$totalUnits units in ${visible.length} products'),
+                  subtitle: Text('Closing stock on ${_formatDate(selectedDate)}'),
+                )),
+                OutlinedButton.icon(
+                  onPressed: visible.isEmpty ? null : () => _export(rows, selectedDate),
+                  icon: const Icon(Icons.download_outlined),
+                  label: const Text('Export inventory history'),
                 ),
                 const SizedBox(height: 8),
-                if (visible.isEmpty)
-                  const Card(
-                    child: ListTile(title: Text('No matching products')),
-                  ),
-                ...visible.map((product) {
-                  final quantity = stockAtDate[product.id] ?? 0;
-                  return Card(
-                    child: ListTile(
-                      leading: product.imageUrl?.isNotEmpty == true
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.network(
-                                product.imageUrl!,
-                                width: 44,
-                                height: 44,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) =>
-                                    const Icon(Icons.inventory_2_outlined),
-                              ),
-                            )
-                          : const Icon(Icons.inventory_2_outlined),
-                      title: Text(product.nameFor(widget.language)),
-                      subtitle: Text(product.category),
-                      trailing: Text(
-                        '$quantity',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: quantity <= product.minStock
-                              ? const Color(0xFFC17700)
-                              : const Color(0xFF168B57),
-                        ),
-                      ),
-                    ),
-                  );
-                }),
+                if (visible.isEmpty) const Card(child: ListTile(title: Text('No matching products'))),
+                for (final product in visible)
+                  Card(child: ExpansionTile(
+                    key: ValueKey(product.id),
+                    leading: product.imageUrl?.isNotEmpty == true
+                      ? Image.network(product.imageUrl!, width: 40, height: 40, fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const Icon(Icons.inventory_2_outlined))
+                      : const Icon(Icons.inventory_2_outlined),
+                    title: Text(product.nameFor(widget.language)),
+                    subtitle: Text([product.category, if (product.unitsPerTray != null)
+                      product.trayLabelFor(stockAtDate[product.id] ?? 0)!].join(' · ')),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text('${stockAtDate[product.id] ?? 0}', style: TextStyle(fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: (stockAtDate[product.id] ?? 0) <= product.minStock ? const Color(0xFFC17700) : const Color(0xFF168B57))),
+                      const Icon(Icons.expand_more),
+                    ]),
+                    children: [
+                      for (var i = 0; i < labels.length; i++)
+                        Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                          child: Row(children: [
+                            Expanded(child: Text(labels[i])),
+                            Text('${metrics(product)[i]}', style: TextStyle(fontWeight: i == 7 ? FontWeight.bold : FontWeight.normal)),
+                          ])),
+                      const SizedBox(height: 8),
+                    ],
+                  )),
+                const Padding(padding: EdgeInsets.all(8), child: Text(
+                  'Historical quantities are reconstructed from current stock and recorded movements. Only current products are included.',
+                  style: TextStyle(fontSize: 12))),
               ],
             );
           },
