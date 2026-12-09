@@ -136,7 +136,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
         language: widget.language,
         showLastCompletedOrder: true,
       ),
-      CumulativeHistoryPage(controller: widget.controller, products: widget.products, showAmounts: false, language: widget.language),
+      CumulativeHistoryPage(controller: widget.controller, products: widget.products, showAmounts: false, todayOnly: true, language: widget.language),
     ];
 
     return Scaffold(
