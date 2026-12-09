@@ -150,7 +150,10 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
                       )
                     : const Icon(Icons.inventory_2_outlined),
                 title: Text(product.nameFor(widget.language)),
-                subtitle: Text(product.category),
+                subtitle: Text([
+                  product.category,
+                  if (product.unitsPerTray != null) product.trayLabelFor(product.quantity)!,
+                ].join('\n')),
                 trailing: Text(
                   product.quantity > 0
                       ? '${product.quantity} available'
