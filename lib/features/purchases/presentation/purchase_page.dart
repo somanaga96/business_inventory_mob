@@ -32,6 +32,22 @@ class _PurchasePageState extends State<PurchasePage> {
   DateTime date = DateTime.now();
   bool saving = false;
 
+  int _purchasePriority(Product product) {
+    final name = product.name.trim().toLowerCase();
+    if (name == 'egg') return 0;
+    if (product.category.trim().toLowerCase() == 'own') return 1;
+    return 2;
+  }
+
+  int _comparePurchaseProducts(Product a, Product b) {
+    final priority = _purchasePriority(a).compareTo(_purchasePriority(b));
+    if (priority != 0) return priority;
+    final number = (a.productNumber ?? (1 << 31))
+        .compareTo(b.productNumber ?? (1 << 31));
+    if (number != 0) return number;
+    return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  }
+
   bool get _isTamil => widget.language == ProductNameLanguage.tamil;
 
   String _text(String english, String tamil) => _isTamil ? tamil : english;
@@ -221,6 +237,7 @@ class _PurchasePageState extends State<PurchasePage> {
                 ] else ...[
                 ProductSearchField(
                   products: widget.products,
+                  compareProducts: type == 'Purchase' ? _comparePurchaseProducts : null,
                   selected: selectedValue,
                   language: widget.language,
                   labelText: _text('Product', 'பொருள்'),
