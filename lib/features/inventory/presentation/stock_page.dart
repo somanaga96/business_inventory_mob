@@ -117,6 +117,19 @@ class _StockState extends State<Stock> {
       ].whereType<String>().join(' ').toLowerCase();
       return product.quantity > 0 && searchableText.contains(normalizedQuery);
     }).toList();
+    int priority(Product product) {
+      if (product.name.trim().toLowerCase() == 'egg') return 0;
+      if (product.category.trim().toLowerCase() == 'own') return 1;
+      return 2;
+    }
+    // Preserve the existing order within each priority group.
+    final orderedProducts = [
+      for (var rank = 0; rank < 3; rank++)
+        ...inStockProducts.where((product) => priority(product) == rank),
+    ];
+    inStockProducts
+      ..clear()
+      ..addAll(orderedProducts);
     return ResponsivePage(
       children: [
         const Text(
