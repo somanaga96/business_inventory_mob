@@ -67,19 +67,12 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
       ..addAll(orderedProducts);
 
     final pages = [
-      ResponsivePage(
-        bottomPaddingFactor: .12,
-        children: [
-          const Text('Sales 2', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
-          const Text('Place orders and check stock availability.'),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: () => setState(() => tab = 2),
-            icon: const Icon(Icons.add_shopping_cart_outlined),
-            label: const Text('Place order'),
-          ),
-        ],
+      Bills(
+        products: widget.products,
+        submit: widget.submit,
+        controller: widget.controller,
+        language: widget.language,
+        showLastCompletedOrder: true,
       ),
       ResponsivePage(
         bottomPaddingFactor: .12,
@@ -142,26 +135,19 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
           ),
         ],
       ),
-      Bills(
-        products: widget.products,
-        submit: widget.submit,
-        controller: widget.controller,
-        language: widget.language,
-        showLastCompletedOrder: true,
-      ),
       BillsHistory(controller: widget.controller, products: widget.products, todayOnly: true, readOnly: true, language: widget.language),
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(['Home', 'Inventory', 'Place order', 'History'][tab])),
+      appBar: AppBar(title: Text(['Place order', 'Inventory', 'History'][tab])),
       drawer: Drawer(
         child: SafeArea(child: ListView(children: [
           const ListTile(leading: Icon(Icons.person_outline), title: Text('Sales 2')),
           const Divider(),
-          for (final entry in ['Home', 'Inventory', 'Orders', 'History'].asMap().entries)
+          for (final entry in ['Orders', 'Inventory', 'History'].asMap().entries)
             ListTile(
               selected: tab == entry.key,
-              leading: Icon([Icons.home_outlined, Icons.inventory_2_outlined, Icons.receipt_long_outlined, Icons.history][entry.key]),
+              leading: Icon([Icons.receipt_long_outlined, Icons.inventory_2_outlined, Icons.history][entry.key]),
               title: Text(entry.value),
               onTap: () { setState(() => tab = entry.key); Navigator.pop(context); },
             ),
@@ -185,19 +171,14 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
         onDestinationSelected: (value) => setState(() => tab = value),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long),
+            label: 'Orders',
           ),
           NavigationDestination(
             icon: Icon(Icons.inventory_2_outlined),
             selectedIcon: Icon(Icons.inventory_2),
             label: 'Inventory',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
-            label: 'Orders',
           ),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
         ],
@@ -205,7 +186,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
       floatingActionButton: tab != 1
           ? null
           : FloatingActionButton.extended(
-              onPressed: () => setState(() => tab = 2),
+              onPressed: () => setState(() => tab = 0),
               icon: const Icon(Icons.add_shopping_cart_outlined),
               label: const Text('Place order'),
             ),
