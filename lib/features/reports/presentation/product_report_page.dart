@@ -111,29 +111,11 @@ class _ProductReportPageState extends State<ProductReportPage> {
           style: TextStyle(color: Color(0xFF8493AD)),
         ),
         const SizedBox(height: 18),
-        DropdownButtonFormField<Product>(
-          key: ValueKey(selectedProduct?.id),
-          initialValue: selectedProduct,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Product',
-            prefixIcon: Icon(Icons.inventory_2_outlined),
-            border: OutlineInputBorder(),
-          ),
-          items: sortedProducts
-              .map(
-                (item) => DropdownMenuItem(
-                  value: item,
-                  child: Text(
-                    item.productNumber == null
-                        ? item.nameFor(widget.language)
-                        : '#${item.productNumber}  ${item.nameFor(widget.language)}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              )
-              .toList(),
-          onChanged: (value) => setState(() => product = value),
+        ProductSearchField(
+          products: sortedProducts,
+          language: widget.language,
+          selected: selectedProduct,
+          onSelected: (value) => setState(() => product = value),
         ),
         const SizedBox(height: 12),
         Row(
