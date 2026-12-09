@@ -53,6 +53,18 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
       ].whereType<String>().join(' ').toLowerCase();
       return search.contains(query.trim().toLowerCase());
     }).toList();
+    int priority(Product product) {
+      if (product.name.trim().toLowerCase() == 'egg') return 0;
+      if (product.category.trim().toLowerCase() == 'own') return 1;
+      return 2;
+    }
+    final orderedProducts = [
+      for (var rank = 0; rank < 3; rank++)
+        ...visibleProducts.where((product) => priority(product) == rank),
+    ];
+    visibleProducts
+      ..clear()
+      ..addAll(orderedProducts);
 
     final pages = [
       ResponsivePage(
