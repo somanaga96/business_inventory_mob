@@ -12,7 +12,9 @@ import 'package:business_inventory_mob/main.dart';
 void main() {
   testWidgets('shows the login screen', (WidgetTester tester) async {
     await tester.pumpWidget(const InventoryProApp());
-    await tester.pump();
+    // The app restores its persisted session during initialization. Wait for
+    // that asynchronous work before asserting the initial screen.
+    await tester.pumpAndSettle();
     expect(find.text('Login'), findsOneWidget);
     expect(find.text('InventoryPro'), findsOneWidget);
   });
