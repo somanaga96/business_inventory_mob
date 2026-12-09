@@ -75,6 +75,11 @@ class InventoryController {
   );
   Future<void> deleteProduct(Product product) =>
       _dataSource.deleteProduct(product);
+  Future<void> recordBulkPurchase({
+    required List<({Product product, int quantity, double unitPrice, String alias})> items,
+    required String party, required String bill, required DateTime date,
+  }) => _dataSource.recordBulkPurchase(items: items, party: party, bill: bill, date: date);
+
   Future<void> recordTransaction({
     required Product product,
     required int quantity,
