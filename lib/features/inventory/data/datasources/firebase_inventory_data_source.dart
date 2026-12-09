@@ -325,6 +325,66 @@ class FirebaseInventoryDataSource {
     await _firestore.collection('inventory').doc(product.id).delete();
   }
 
+  Future<void> recordBulkPurchase({
+    required List<({Product product, int quantity, double unitPrice, String alias})> items,
+    required String party, required String bill, required DateTime date,
+  }) async {
+    if (items.isEmpty || items.length > 200 || party.trim().isEmpty || bill.trim().isEmpty) {
+      throw StateError('Supplier, bill number and 1–200 items are required.');
+    }
+    final catalog = (await _firestore.collection('inventory').get()).docs.map(Product.fromFirestore).toList();
+    final claimed = <String, String>{};
+    for (final item in items) {
+      if (item.quantity <= 0 || !item.unitPrice.isFinite || item.unitPrice <= 0) throw StateError('Invalid quantity or price.');
+      final alias = Product.normalizeAlias(item.alias);
+      if (alias.isEmpty) continue;
+      if (Product.exactMatches(catalog, alias).any((p) => p.id != item.product.id) ||
+          (claimed.containsKey(alias) && claimed[alias] != item.product.id)) {
+        throw StateError('Conflicting alias: ${item.alias}');
+      }
+      claimed[alias] = item.product.id;
+    }
+    final key = Uri.encodeComponent('${Product.normalizeAlias(party)}|${date.year}-${date.month}-${date.day}|${Product.normalizeAlias(bill)}');
+    final marker = _firestore.collection('bulkPurchaseBills').doc(key);
+    final refs = {for (final item in items) item.product.id: _firestore.collection('inventory').doc(item.product.id)};
+    await _firestore.runTransaction((tx) async {
+      if ((await tx.get(marker)).exists) throw StateError('This supplier bill is already imported.');
+      final quantities = <String, int>{};
+      final costs = <String, double>{};
+      for (final entry in refs.entries) {
+        final snap = await tx.get(entry.value);
+        if (!snap.exists) throw StateError('Product no longer exists.');
+        quantities[entry.key] = (snap.data()?['quantity'] as num?)?.toInt() ?? 0;
+        costs[entry.key] = (snap.data()?['price'] as num?)?.toDouble() ?? 0;
+      }
+      for (final item in items) {
+        final id = item.product.id;
+        final old = quantities[id]!;
+        final after = old + item.quantity;
+        final cost = (old * costs[id]! + item.quantity * item.unitPrice) / after;
+        quantities[id] = after;
+        costs[id] = cost;
+        tx.set(_firestore.collection('transactions').doc(), {
+          'productId': id, 'productName': item.product.name, 'imageUrl': item.product.imageUrl,
+          'quantity': item.quantity, 'purchaseQuantity': item.quantity, 'change': item.quantity,
+          'type': 'Purchase', 'recordType': 'purchase', 'unitPrice': item.unitPrice,
+          'buyPrice': item.unitPrice, 'mrp': cost, 'party': party, 'city': '', 'note': bill,
+          'inventoryAfter': after, 'transactionDate': Timestamp.fromDate(date),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      for (final entry in refs.entries) {
+        final aliases = Product.cleanAliases(items.where((i) => i.product.id == entry.key).map((i) => i.alias));
+        tx.update(entry.value, {
+          'quantity': quantities[entry.key], 'price': costs[entry.key],
+          if (aliases.isNotEmpty) 'aliases': FieldValue.arrayUnion(aliases),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      tx.set(marker, {'party': party, 'bill': bill, 'date': Timestamp.fromDate(date)});
+    });
+  }
+
   Future<void> recordTransaction({
     required Product product,
     required int quantity,
