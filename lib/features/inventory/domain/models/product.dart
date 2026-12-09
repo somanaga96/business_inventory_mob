@@ -39,6 +39,27 @@ class Product {
 
   bool get low => quantity <= minStock;
 
+  int? get unitsPerTray {
+    final normalized = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    if (normalized.contains('sprite') ||
+        normalized.contains('thumsup') ||
+        normalized.contains('thumbsup')) return 28;
+    if (normalized.contains('jeera')) return 24;
+    if (normalized.contains('egg') ||
+        normalized.contains('sting') ||
+        normalized.contains('mirinda') ||
+        normalized.contains('mango') ||
+        normalized.contains('slice') ||
+        normalized.contains('nimbu')) return 30;
+    return null;
+  }
+
+  String? trayLabelFor(int units) {
+    final size = unitsPerTray;
+    if (size == null) return null;
+    return '${(units / size).toStringAsFixed(2)} trays ($size units per tray)';
+  }
+
   /// A compact label for pickers, so staff can identify the same item in all
   /// three supported product-name languages.
   String get displayName => [
