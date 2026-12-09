@@ -186,6 +186,8 @@ class _BillsHistoryState extends State<BillsHistory> {
   Future<void> exportPdf(
     Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
   ) async {
+    // Built-in PDF fonts do not support the rupee glyph.
+    String pdfText(String value) => value.replaceAll(RegExp(r'₹\s*'), 'Rs ');
     final document = pw.Document();
     double billTotal(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) =>
         docs.fold(0.0, (total, doc) {
@@ -227,12 +229,12 @@ class _BillsHistoryState extends State<BillsHistory> {
         final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
         final firstItem = index == 0;
         itemRows.add([
-          firstItem ? entry.key : '',
+          firstItem ? pdfText(entry.key) : '',
           firstItem && orderDate != null ? dateLabel(orderDate) : '',
           firstItem && orderDate != null ? _timeLabel(orderDate) : '',
-          firstItem ? (customer.isEmpty ? 'Not specified' : customer) : '',
-          firstItem ? (city.isEmpty ? 'Not specified' : city) : '',
-          productName(data),
+          firstItem ? pdfText(customer.isEmpty ? 'Not specified' : customer) : '',
+          firstItem ? pdfText(city.isEmpty ? 'Not specified' : city) : '',
+          pdfText(productName(data)),
           quantity.toInt(),
           'Rs ${price.toStringAsFixed(2)}',
           'Rs ${(quantity * price).toStringAsFixed(2)}',
@@ -250,7 +252,7 @@ class _BillsHistoryState extends State<BillsHistory> {
       padding: const pw.EdgeInsets.all(6),
       color: header ? PdfColors.blueGrey800 : null,
       child: pw.Text(
-        value,
+        pdfText(value),
         style: pw.TextStyle(
           color: header ? PdfColors.white : PdfColors.black,
           fontWeight: header ? pw.FontWeight.bold : pw.FontWeight.normal,
@@ -366,7 +368,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                         children: [
                           pw.Expanded(
                             child: pw.Text(
-                              entry.key,
+                              pdfText(entry.key),
                               style: pw.TextStyle(
                                 fontWeight: pw.FontWeight.bold,
                                 fontSize: 11,
@@ -386,7 +388,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                     pw.Padding(
                       padding: const pw.EdgeInsets.symmetric(vertical: 6),
                       child: pw.Text(
-                        'Date: ${orderDate == null ? '-' : dateLabel(orderDate)}  Time: ${orderDate == null ? '-' : _timeLabel(orderDate)}\nCustomer: ${customer.isEmpty ? 'Not specified' : customer}    City/Village: ${city.isEmpty ? 'Not specified' : city}',
+                        'Date: ${orderDate == null ? '-' : dateLabel(orderDate)}  Time: ${orderDate == null ? '-' : _timeLabel(orderDate)}\nCustomer: ${pdfText(customer.isEmpty ? 'Not specified' : customer)}    City/Village: ${pdfText(city.isEmpty ? 'Not specified' : city)}',
                         style: const pw.TextStyle(fontSize: 9),
                       ),
                     ),
