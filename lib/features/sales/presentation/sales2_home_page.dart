@@ -139,7 +139,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
 
     return Scaffold(
       appBar: AppBar(title: Text(['Home', 'Inventory', 'Place order'][tab])),
-      endDrawer: Drawer(
+      drawer: Drawer(
         child: SafeArea(child: ListView(children: [
           const ListTile(leading: Icon(Icons.person_outline), title: Text('Sales 2')),
           const Divider(),
