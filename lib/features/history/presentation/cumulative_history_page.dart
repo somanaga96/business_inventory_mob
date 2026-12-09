@@ -1,8 +1,9 @@
 import '../../../app_exports.dart';
 
 class CumulativeHistoryPage extends StatefulWidget {
-  const CumulativeHistoryPage({super.key, required this.controller, required this.products, this.showAmounts = true, this.language});
+  const CumulativeHistoryPage({super.key, required this.controller, required this.products, this.showAmounts = true, this.todayOnly = false, this.language});
   final bool showAmounts;
+  final bool todayOnly;
   final ProductNameLanguage? language;
   final InventoryController controller;
   final List<Product> products;
@@ -25,13 +26,18 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
     stream: widget.controller.transactions,
     builder: (context, snapshot) {
+      final today = DateTime.now();
       final grouped = <String, Map<String, ({int quantity, double value})>>{};
       for (final doc in snapshot.data?.docs ?? []) {
         final data = doc.data();
         final stamp = data['transactionDate'] ?? data['createdAt'];
         if (stamp is! Timestamp) continue;
         final date = stamp.toDate();
-        if (date.year != month.year || date.month != month.month) continue;
+        if (widget.todayOnly) {
+          if (date.year != today.year || date.month != today.month || date.day != today.day) continue;
+        } else if (date.year != month.year || date.month != month.month) {
+          continue;
+        }
         if ('${data['type'] ?? ''}'.toLowerCase() != 'sale') continue;
         final key = '${date.day.toString().padLeft(2, '0')}-${date.month.toString().padLeft(2, '0')}-${date.year}';
         final product = widget.name('${data['productId']}', data);
@@ -54,7 +60,9 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
         const Text('Sales order cumulative', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         const Text('Daily totals grouped by product.', style: TextStyle(color: Color(0xFF8493AD))),
-        Row(children: [
+        if (widget.todayOnly)
+          ListTile(leading: const Icon(Icons.today), title: Text('Today - ${today.day.toString().padLeft(2, '0')}/${today.month.toString().padLeft(2, '0')}/${today.year}'))
+        else Row(children: [
           IconButton.outlined(onPressed: () => setState(() => month = DateTime(month.year, month.month - 1)), icon: const Icon(Icons.chevron_left)),
           Expanded(child: OutlinedButton.icon(onPressed: () async { final picked = await showDatePicker(context: context, initialDate: month, firstDate: DateTime(2020), lastDate: DateTime(2100)); if (picked != null) setState(() => month = DateTime(picked.year, picked.month)); }, icon: const Icon(Icons.calendar_month), label: Text('${month.month}/${month.year}'))),
           IconButton.outlined(onPressed: () => setState(() => month = DateTime(month.year, month.month + 1)), icon: const Icon(Icons.chevron_right)),
@@ -82,6 +90,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
             (totalAmount, item) => totalAmount + item.value,
           );
           return Card(child: ExpansionTile(
+            initiallyExpanded: widget.todayOnly,
             title: Text(date, style: const TextStyle(fontWeight: FontWeight.w800)),
             trailing: widget.showAmounts ? Text(
               'Rs ${dailyTotal.toStringAsFixed(2)}',
