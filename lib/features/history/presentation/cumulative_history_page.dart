@@ -1,13 +1,15 @@
 import '../../../app_exports.dart';
 
 class CumulativeHistoryPage extends StatefulWidget {
-  const CumulativeHistoryPage({super.key, required this.controller, required this.products});
+  const CumulativeHistoryPage({super.key, required this.controller, required this.products, this.showAmounts = true, this.language});
+  final bool showAmounts;
+  final ProductNameLanguage? language;
   final InventoryController controller;
   final List<Product> products;
 
   String name(String id, Map<String, dynamic> data) {
     for (final product in products) {
-      if (product.id == id) return product.name;
+      if (product.id == id) return language == null ? product.name : product.nameFor(language!);
     }
     return '${data['productName'] ?? 'Product'}';
   }
@@ -35,7 +37,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
         final product = widget.name('${data['productId']}', data);
         final keyProduct = product;
         final quantity = (data['quantity'] as num?)?.toInt() ?? 0;
-        final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
+        final price = widget.showAmounts ? ((data['unitPrice'] as num?)?.toDouble() ?? 0) : 0.0;
         final old = grouped.putIfAbsent(key, () => {})[keyProduct];
         grouped[key]![keyProduct] = (quantity: (old?.quantity ?? 0) + quantity, value: (old?.value ?? 0) + quantity * price);
       }
@@ -58,7 +60,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
           IconButton.outlined(onPressed: () => setState(() => month = DateTime(month.year, month.month + 1)), icon: const Icon(Icons.chevron_right)),
         ]),
         const SizedBox(height: 12),
-        Card(
+        if (widget.showAmounts) Card(
           child: ListTile(
             leading: const Icon(Icons.calendar_month_outlined),
             title: const Text(
@@ -81,19 +83,19 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
           );
           return Card(child: ExpansionTile(
             title: Text(date, style: const TextStyle(fontWeight: FontWeight.w800)),
-            trailing: Text(
+            trailing: widget.showAmounts ? Text(
               'Rs ${dailyTotal.toStringAsFixed(2)}',
               style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
+            ) : null,
             children: [
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
-            columns: const [DataColumn(label: Text('Name')), DataColumn(label: Text('Quantity')), DataColumn(label: Text('Amount'))],
+            columns: [const DataColumn(label: Text('Name')), const DataColumn(label: Text('Quantity')), if (widget.showAmounts) const DataColumn(label: Text('Amount'))],
             rows: [
-              ...grouped[date]!.entries.map((e) => DataRow(cells: [DataCell(Text(e.key)), DataCell(Text('${e.value.quantity}')), DataCell(Text('Rs ${e.value.value.toStringAsFixed(2)}'))])),
+              ...grouped[date]!.entries.map((e) => DataRow(cells: [DataCell(Text(e.key)), DataCell(Text('${e.value.quantity}')), if (widget.showAmounts) DataCell(Text('Rs ${e.value.value.toStringAsFixed(2)}'))])),
               DataRow(cells: [
                 const DataCell(Text('Total', style: TextStyle(fontWeight: FontWeight.w800))),
                 DataCell(Text('${grouped[date]!.values.fold<int>(0, (totalQuantity, item) => totalQuantity + item.quantity)}', style: const TextStyle(fontWeight: FontWeight.w800))),
-                DataCell(Text('Rs ${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800))),
+                if (widget.showAmounts) DataCell(Text('Rs ${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800))),
               ]),
             ],
           )),
