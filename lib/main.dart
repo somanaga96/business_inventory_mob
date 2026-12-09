@@ -288,9 +288,11 @@ class _InventoryHomeState extends State<InventoryHome> {
   @override
   void initState() {
     super.initState();
-    productLanguage = widget.user.role != UserRole.admin
-        ? ProductNameLanguage.marathi
-        : ProductNameLanguage.tamil;
+    productLanguage = switch (widget.user.role) {
+      UserRole.sales2 => ProductNameLanguage.english,
+      UserRole.sales1 => ProductNameLanguage.marathi,
+      UserRole.admin => ProductNameLanguage.tamil,
+    };
     controller = InventoryController();
     try {
       FirebaseFirestore.instance;
