@@ -471,18 +471,28 @@ class FirebaseInventoryDataSource {
     required String city,
     required String billNumber,
     required DateTime date,
+    bool isCredit = false,
+    double creditPaidAmount = 0,
   }) async {
     // Batches are persisted locally by Firestore, unlike transactions which
     // need a live server round trip. This lets both roles create bills offline
     // and automatically uploads them once the device reconnects.
     final batch = _firestore.batch();
     final transactionIds = <String>[];
+    var remainingCreditPayment = creditPaidAmount;
     for (final saleItem in items) {
       final product = saleItem.product;
       if (saleItem.quantity > product.quantity) {
         throw StateError('${product.name} does not have enough stock.');
       }
       final after = product.quantity - saleItem.quantity;
+      final lineTotal = saleItem.quantity * saleItem.unitPrice;
+      final paidOnLine = isCredit
+          ? (remainingCreditPayment > lineTotal
+              ? lineTotal
+              : remainingCreditPayment)
+          : lineTotal;
+      if (isCredit) remainingCreditPayment -= paidOnLine;
       batch.update(_firestore.collection('inventory').doc(product.id), {
         'quantity': FieldValue.increment(-saleItem.quantity),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -502,6 +512,9 @@ class FirebaseInventoryDataSource {
           'party': party,
           'city': city,
           'note': billNumber,
+          'isCredit': isCredit,
+          'debtStatus': paidOnLine >= lineTotal - .005 ? 'paid' : 'open',
+          'creditPaidAmount': paidOnLine,
           'inventoryAfter': after,
           'transactionDate': Timestamp.fromDate(date),
           'createdAt': FieldValue.serverTimestamp(),
@@ -512,6 +525,51 @@ class FirebaseInventoryDataSource {
     // available to print immediately.
     await batch.commit();
     return transactionIds;
+  }
+
+  Future<void> settleSaleDebt(List<String> transactionIds) async {
+    if (transactionIds.isEmpty) return;
+    final batch = _firestore.batch();
+    for (final id in transactionIds) {
+      batch.update(_firestore.collection('transactions').doc(id), {
+        'debtStatus': 'paid',
+        'paidAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
+
+  Future<void> recordDebtPayment({
+    required List<({String id, double total, double paid})> items,
+    required double amount,
+  }) async {
+    var remainingPayment = amount;
+    final batch = _firestore.batch();
+    for (final item in items) {
+      if (remainingPayment <= 0) break;
+      final outstanding = item.total - item.paid;
+      final applied = remainingPayment > outstanding ? outstanding : remainingPayment;
+      final nextPaid = item.paid + applied;
+      batch.update(_firestore.collection('transactions').doc(item.id), {
+        'creditPaidAmount': nextPaid,
+        'debtStatus': nextPaid >= item.total - .005 ? 'paid' : 'open',
+        if (nextPaid >= item.total - .005) 'paidAt': FieldValue.serverTimestamp(),
+      });
+      remainingPayment -= applied;
+    }
+    await batch.commit();
+  }
+
+  Future<void> markSaleCredit(List<String> transactionIds) async {
+    if (transactionIds.isEmpty) return;
+    final batch = _firestore.batch();
+    for (final id in transactionIds) {
+      batch.update(_firestore.collection('transactions').doc(id), {
+        'isCredit': true,
+        'debtStatus': 'open',
+      });
+    }
+    await batch.commit();
   }
 
   /// Updates a just-completed sale and can also add new product lines.

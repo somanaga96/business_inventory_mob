@@ -14,6 +14,7 @@ import 'firebase/firebase_options.dart';
 import 'features/alerts/presentation/alerts_page.dart';
 import 'features/bills/presentation/bills_history_page.dart';
 import 'features/bills/presentation/bills_page.dart';
+import 'features/bills/presentation/debt_page.dart';
 import 'features/dashboard/presentation/dashboard_page.dart';
 import 'features/history/presentation/history_page.dart';
 import 'features/history/presentation/cumulative_history_page.dart';
@@ -459,6 +460,8 @@ class _InventoryHomeState extends State<InventoryHome> {
           products: products,
           language: productLanguage,
         ),
+        DebtPage(controller: controller),
+        DebtPage(controller: controller, showHistory: true),
       ];
       return Scaffold(
         appBar: AppBar(
@@ -600,6 +603,8 @@ class _InventoryHomeState extends State<InventoryHome> {
                   'History',
                   'Product report',
                   'Inventory history',
+                  'Credit & debt',
+                  'Credit history',
                 ].asMap().entries.map(
                   (entry) => ListTile(
                     selected: tab == entry.key,
@@ -619,6 +624,8 @@ class _InventoryHomeState extends State<InventoryHome> {
                         Icons.history_outlined,
                         Icons.analytics_outlined,
                         Icons.inventory_2_outlined,
+                        Icons.account_balance_wallet_outlined,
+                        Icons.history_toggle_off_outlined,
                       ][entry.key],
                       color: tab == entry.key ? primary : null,
                     ),
@@ -647,7 +654,9 @@ class _InventoryHomeState extends State<InventoryHome> {
                 tab == 8 ||
                 tab == 9 ||
                 tab == 11 ||
-                tab == 12
+                tab == 12 ||
+                tab == 13 ||
+                tab == 14
             ? null
             : SizedBox(
                 width: billButtonWidth,

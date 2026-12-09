@@ -34,12 +34,14 @@ class _BillsState extends State<Bills> {
   final price = TextEditingController();
   final customer = TextEditingController();
   final city = TextEditingController();
+  final creditPayment = TextEditingController(text: '0');
   final cart = <String, int>{};
   final prices = <String, double>{};
   int billSequence = 1;
   late String billNumber;
   bool billNumberReady = false;
   bool detailsCollapsed = false;
+  bool isCredit = false;
   _LastCompletedOrder? lastCompletedOrder;
   _LastCompletedOrder? editingOrder;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? billSubscription;
@@ -107,6 +109,7 @@ class _BillsState extends State<Bills> {
     price.dispose();
     customer.dispose();
     city.dispose();
+    creditPayment.dispose();
     super.dispose();
     billSubscription?.cancel();
   }
@@ -236,6 +239,13 @@ class _BillsState extends State<Bills> {
       );
       return;
     }
+    final paidNow = double.tryParse(creditPayment.text) ?? 0;
+    if (paidNow < 0 || paidNow > total + .005) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Enter an amount from 0 to Rs ${total.toStringAsFixed(2)}.')),
+      );
+      return;
+    }
     final shouldComplete = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -286,6 +296,7 @@ class _BillsState extends State<Bills> {
     final completedCity = city.text.trim();
     final completedTotal = total;
     final completedAt = DateTime.now();
+    final paidNow = double.tryParse(creditPayment.text) ?? 0;
     late List<_LastOrderItem> completedItems;
     try {
       final transactionIds = await widget.controller.recordSale(
@@ -294,6 +305,8 @@ class _BillsState extends State<Bills> {
         city: city.text.trim(),
         billNumber: billNumber,
         date: completedAt,
+        isCredit: isCredit,
+        creditPaidAmount: isCredit ? paidNow : total,
       );
       completedItems = List.generate(
         saleItems.length,
@@ -353,6 +366,8 @@ class _BillsState extends State<Bills> {
         }
         customer.clear();
         city.clear();
+        isCredit = false;
+        creditPayment.text = '0';
         quantity.text = '1';
         price.clear();
         product = null;
@@ -716,6 +731,26 @@ class _BillsState extends State<Bills> {
           ),
         ],
         const SizedBox(height: 14),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Credit order'),
+          subtitle: Text(isCredit ? 'Payment is due from this customer.' : 'Paid now'),
+          value: isCredit,
+          onChanged: editingOrder == null ? (value) => setState(() => isCredit = value) : null,
+        ),
+        if (isCredit) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: creditPayment,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Amount received now',
+              helperText: 'The remaining total becomes credit.',
+              prefixText: 'Rs ',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
         Row(
           children: [
             Expanded(

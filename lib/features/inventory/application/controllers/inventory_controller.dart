@@ -121,13 +121,26 @@ class InventoryController {
     required String city,
     required String billNumber,
     required DateTime date,
+    bool isCredit = false,
+    double creditPaidAmount = 0,
   }) => _dataSource.recordSale(
     items: items,
     party: party,
     city: city,
     billNumber: billNumber,
     date: date,
+    isCredit: isCredit,
+    creditPaidAmount: creditPaidAmount,
   );
+
+  Future<void> settleSaleDebt(List<String> transactionIds) =>
+      _dataSource.settleSaleDebt(transactionIds);
+  Future<void> markSaleCredit(List<String> transactionIds) =>
+      _dataSource.markSaleCredit(transactionIds);
+  Future<void> recordDebtPayment({
+    required List<({String id, double total, double paid})> items,
+    required double amount,
+  }) => _dataSource.recordDebtPayment(items: items, amount: amount);
 
   Future<List<String>> editLastSaleOrder({
     required List<

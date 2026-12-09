@@ -1162,6 +1162,14 @@ class _BillsHistoryState extends State<BillsHistory> {
               if (customerName.isNotEmpty) customerName,
               if (villageName.isNotEmpty) villageName,
             ].join('  ·  ');
+            final isCredit = docs.any((doc) {
+              final data = doc.data();
+              final total = ((data['quantity'] as num?)?.toDouble() ?? 0) *
+                  ((data['unitPrice'] as num?)?.toDouble() ?? 0);
+              final paid = (data['creditPaidAmount'] as num?)?.toDouble() ?? 0;
+              return data['isCredit'] == true && total - paid > .005;
+            });
+            final canMarkCredit = firstData['isCredit'] != true;
             double total = 0;
             for (final doc in docs) {
               final data = doc.data();
@@ -1175,10 +1183,13 @@ class _BillsHistoryState extends State<BillsHistory> {
               child: ExpansionTile(
                 title: Text(
                   entry.key,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: isCredit ? Colors.deepOrange : null,
+                  ),
                 ),
                 subtitle: Text(
-                  '${customerDetails.isEmpty ? 'Customer not specified' : customerDetails}\n${docs.length} item(s)',
+                  '${customerDetails.isEmpty ? 'Customer not specified' : customerDetails}${isCredit ? ' | CREDIT' : ''}\n${docs.length} item(s)',
                 ),
                 trailing: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1282,6 +1293,19 @@ class _BillsHistoryState extends State<BillsHistory> {
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                     child: Row(
                       children: [
+                        if (canMarkCredit) ...[
+                          Expanded(
+                            child: _OrderActionButton(
+                              onPressed: () => widget.controller.markSaleCredit(
+                                docs.map((doc) => doc.id).toList(),
+                              ),
+                              icon: Icons.credit_score,
+                              label: 'Mark credit',
+                              color: Colors.deepOrange,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         if (sameDay(selectedDate, DateTime.now())) ...[
                           Expanded(
                             child: _OrderActionButton(

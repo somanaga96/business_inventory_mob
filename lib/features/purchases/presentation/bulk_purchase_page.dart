@@ -31,7 +31,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
   void initState() {
     super.initState();
     catalog = widget.products;
-    subscription = widget.controller.products.listen((p) { if (mounted) setState(() { catalog = p; for (final row in rows) { if (row.product == null) row.product = matchProduct(row.name); } }); });
+    subscription = widget.controller.products.listen((p) { if (mounted) setState(() { catalog = p; for (final row in rows) { row.product ??= matchProduct(row.name); } }); });
   }
   @override
   void dispose() {

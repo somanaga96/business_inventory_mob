@@ -1,6 +1,7 @@
 import '../../../app_exports.dart';
 import '../../bills/presentation/bills_page.dart';
 import '../../bills/presentation/bills_history_page.dart';
+import '../../bills/presentation/debt_page.dart';
 
 /// Restricted workspace for the second sales account.
 /// Inventory quantities are visible, but buying costs and stock values are not.
@@ -136,18 +137,19 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
         ],
       ),
       BillsHistory(controller: widget.controller, products: widget.products, todayOnly: true, readOnly: true, language: widget.language),
+      DebtPage(controller: widget.controller),
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(['Place order', 'Inventory', 'History'][tab])),
+      appBar: AppBar(title: Text(['Place order', 'Inventory', 'History', 'Credit'][tab])),
       drawer: Drawer(
         child: SafeArea(child: ListView(children: [
           const ListTile(leading: Icon(Icons.person_outline), title: Text('Sales 2')),
           const Divider(),
-          for (final entry in ['Orders', 'Inventory', 'History'].asMap().entries)
+          for (final entry in ['Orders', 'Inventory', 'History', 'Credit'].asMap().entries)
             ListTile(
               selected: tab == entry.key,
-              leading: Icon([Icons.receipt_long_outlined, Icons.inventory_2_outlined, Icons.history][entry.key]),
+              leading: Icon([Icons.receipt_long_outlined, Icons.inventory_2_outlined, Icons.history, Icons.account_balance_wallet_outlined][entry.key]),
               title: Text(entry.value),
               onTap: () { setState(() => tab = entry.key); Navigator.pop(context); },
             ),
@@ -181,6 +183,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
             label: 'Inventory',
           ),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
+          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Credit'),
         ],
       ),
       floatingActionButton: tab != 1
