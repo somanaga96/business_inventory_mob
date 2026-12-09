@@ -22,6 +22,7 @@ class Product {
     required this.quantity,
     this.minStock = 10,
     this.imageUrl,
+    this.aliases = const [],
   });
 
   final String id;
@@ -36,6 +37,20 @@ class Product {
   final int quantity;
   final int minStock;
   final String? imageUrl;
+  final List<String> aliases;
+
+  static String normalizeAlias(String value) => value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  static List<String> cleanAliases(Iterable<String> values) {
+    final seen = <String>{};
+    return [for (final value in values) if (normalizeAlias(value).isNotEmpty && seen.add(normalizeAlias(value))) value.trim()];
+  }
+
+  static List<Product> exactMatches(Iterable<Product> products, String input) {
+    final key = normalizeAlias(input);
+    if (key.isEmpty) return [];
+    return products.where((p) => [p.name, p.tamilName ?? '', p.marathiName ?? '', ...p.aliases].any((n) => normalizeAlias(n) == key)).toList();
+  }
 
   bool get low => quantity <= minStock;
 
@@ -99,6 +114,7 @@ class Product {
       quantity: number(data['quantity']).toInt(),
       minStock: number(data['minStock'] ?? 10).toInt(),
       imageUrl: data['imageUrl'] as String?,
+      aliases: cleanAliases((data['aliases'] is List ? data['aliases'] as List : const []).whereType<String>()),
     );
   }
 }
