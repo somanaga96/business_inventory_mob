@@ -159,8 +159,8 @@ class _BillsHistoryState extends State<BillsHistory> {
         docs.length,
         quantity,
         total,
-        total - docs.fold<double>(0, (sum, doc) => sum + saleDue(doc.data())),
-        docs.fold<double>(0, (sum, doc) => sum + saleDue(doc.data())),
+        total - docs.fold<double>(0, (amount, doc) => amount + saleDue(doc.data())),
+        docs.fold<double>(0, (amount, doc) => amount + saleDue(doc.data())),
         docs.any((doc) => saleDue(doc.data()) > .005) ? 'CREDIT' : 'PAID',
       ]);
     }
@@ -240,7 +240,11 @@ class _BillsHistoryState extends State<BillsHistory> {
       0.0,
       (total, docs) => total + billTotal(docs),
     );
-    final pendingCredit = grouped.values.fold<double>(0, (sum, docs) => sum + docs.fold<double>(0, (due, doc) => due + saleDue(doc.data())));
+    final pendingCredit = grouped.values.fold<double>(
+      0,
+      (amount, docs) =>
+          amount + docs.fold<double>(0, (due, doc) => due + saleDue(doc.data())),
+    );
     final paidSales = totalSales - pendingCredit;
     final itemsSold = grouped.values.fold<int>(
       0,
@@ -400,7 +404,10 @@ class _BillsHistoryState extends State<BillsHistory> {
                   ? rawOrderDate.toDate()
                   : null;
               final total = billTotal(docs);
-              final due = docs.fold<double>(0, (sum, doc) => sum + saleDue(doc.data()));
+              final due = docs.fold<double>(
+                0,
+                (amount, doc) => amount + saleDue(doc.data()),
+              );
               return pw.Container(
                 margin: const pw.EdgeInsets.only(bottom: 16),
                 child: pw.Column(
@@ -634,6 +641,7 @@ class _BillsHistoryState extends State<BillsHistory> {
     }
   }
 
+  // ignore: unused_element
   Future<void> _editTodayOrder(
     String orderNumber,
     List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
@@ -804,6 +812,7 @@ class _BillsHistoryState extends State<BillsHistory> {
     }
   }
 
+  // ignore: unused_element
   Future<void> _deleteTodayOrder(
     String orderNumber,
     List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
@@ -1267,13 +1276,11 @@ class _OrderActionButton extends StatelessWidget {
     required this.onPressed,
     required this.icon,
     required this.label,
-    this.color,
   });
 
   final VoidCallback onPressed;
   final IconData icon;
   final String label;
-  final Color? color;
 
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
@@ -1281,7 +1288,6 @@ class _OrderActionButton extends StatelessWidget {
     icon: Icon(icon, size: 17),
     label: Text(label, maxLines: 1, overflow: TextOverflow.fade),
     style: OutlinedButton.styleFrom(
-      foregroundColor: color,
       padding: const EdgeInsets.symmetric(horizontal: 6),
       minimumSize: const Size(0, 42),
       visualDensity: VisualDensity.compact,

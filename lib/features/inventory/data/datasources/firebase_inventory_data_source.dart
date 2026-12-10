@@ -595,7 +595,15 @@ class FirebaseInventoryDataSource {
     required bool isCredit,
     required double creditPaidAmount,
   }) async {
-    final total = items.fold<double>(0, (sum, item) => sum + item.quantity * item.unitPrice) + newItems.fold<double>(0, (sum, item) => sum + item.quantity * item.unitPrice);
+    final total =
+        items.fold<double>(
+          0,
+          (amount, item) => amount + item.quantity * item.unitPrice,
+        ) +
+        newItems.fold<double>(
+          0,
+          (amount, item) => amount + item.quantity * item.unitPrice,
+        );
     if (!creditPaidAmount.isFinite || creditPaidAmount < 0 || creditPaidAmount > total + .005) throw StateError('Invalid paid amount.');
     final stockChanges = <String, int>{};
     for (final item in items) {
