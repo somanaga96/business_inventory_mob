@@ -105,15 +105,15 @@ class Dashboard extends StatelessWidget {
           onTap: () => openTab(2),
         ),
         const SizedBox(height: 12),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          // Keep metrics compact so more useful shortcuts fit above the fold.
-          childAspectRatio: 1.95,
-          children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final effectiveWidth = width / (scale < 1 ? 1 : scale);
+            final columns = effectiveWidth < 300 ? 1 : effectiveWidth < 600 ? 2 : effectiveWidth < 900 ? 3 : 4;
+            const gap = 12.0;
+            final cardWidth = (width - gap * (columns - 1)) / columns;
+            final metrics = <Widget>[
             Metric(
               language == ProductNameLanguage.tamil
                   ? 'பொருள் எண்ணிக்கை'
@@ -148,7 +148,16 @@ class Dashboard extends StatelessWidget {
               const Color(0xFF06B6D4),
               onTap: () => openTab(9),
             ),
-          ],
+            ];
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final metric in metrics)
+                  SizedBox(width: cardWidth, child: metric),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -436,14 +445,7 @@ class InventorySummaryBanner extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      // Give the banner enough vertical room for both English and Tamil
-      // labels while keeping it compact on larger screens.
-      final height = (constraints.maxWidth * .16).clamp(104.0, 118.0).toDouble();
-      return SizedBox(
-        height: height,
-        child: Card(
+  Widget build(BuildContext context) => Card(
     elevation: 0,
     clipBehavior: Clip.antiAlias,
     color: primary.withValues(alpha: .035),
@@ -472,10 +474,8 @@ class InventorySummaryBanner extends StatelessWidget {
               language == ProductNameLanguage.tamil
                   ? 'பொருள் இருப்பு மதிப்பு'
                   : 'Inventory value',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 14,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
@@ -509,11 +509,7 @@ class InventorySummaryBanner extends StatelessWidget {
           ],
         ),
       ),
-      ),
-    ),
-      );
-    },
-  );
+    );
 }
 
 class Metric extends StatelessWidget {
@@ -543,24 +539,17 @@ class Metric extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(icon, color: color),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
+            Icon(icon, color: color),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 8),
             Container(
