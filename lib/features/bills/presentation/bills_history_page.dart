@@ -1146,10 +1146,6 @@ class _BillsHistoryState extends State<BillsHistory> {
             final orderTime = rawOrderDate is Timestamp
                 ? _timeLabel(rawOrderDate.toDate())
                 : '-';
-            final customerDetails = [
-              if (customerName.isNotEmpty) customerName,
-              if (villageName.isNotEmpty) villageName,
-            ].join('  ·  ');
             final due = docs.fold<double>(0, (amount, doc) => amount + saleDue(doc.data()));
             final isCredit = due > .005;
             final canMarkCredit = firstData['isCredit'] != true;
@@ -1162,7 +1158,11 @@ class _BillsHistoryState extends State<BillsHistory> {
             }
             final paid = (total-due).clamp(0.0, double.infinity).toDouble();
             final progress = total > 0 ? (paid / total).clamp(0.0, 1.0).toDouble() : 0.0;
-            final units = docs.fold<int>(0, (sum, doc) => sum + ((doc.data()['quantity'] as num?)?.toInt() ?? 0));
+            final units = docs.fold<int>(
+              0,
+              (totalUnits, doc) =>
+                  totalUnits + ((doc.data()['quantity'] as num?)?.toInt() ?? 0),
+            );
             Widget amount(String label, double value, Color? color) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [Text(label, style: Theme.of(context).textTheme.bodySmall),
@@ -1268,29 +1268,3 @@ class _OrderActionButton extends StatelessWidget {
   );
 }
 
-class _OrderTableCell extends StatelessWidget {
-  const _OrderTableCell(
-    this.text, {
-    this.header = false,
-    this.alignRight = false,
-  });
-
-  final String text;
-  final bool header;
-  final bool alignRight;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-    child: Text(
-      text,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      textAlign: alignRight ? TextAlign.right : TextAlign.left,
-      style: TextStyle(
-        fontSize: header ? 12 : 13,
-        fontWeight: header ? FontWeight.w700 : FontWeight.w400,
-      ),
-    ),
-  );
-}
