@@ -727,8 +727,17 @@ class FirebaseInventoryDataSource {
         original[item.transactionId] = data;
       }
       final credit = original.values.any((data) => data['isCredit'] == true);
-      var remainingPaid = original.values.fold<double>(0, (sum, data) => sum + ((data['creditPaidAmount'] as num?)?.toDouble() ?? 0));
-      final newTotal = items.fold<double>(0, (sum, item) => sum + (item.quantity == 0 ? 0 : item.quantity * item.unitPrice));
+      var remainingPaid = original.values.fold<double>(
+        0,
+        (amount, data) =>
+            amount + ((data['creditPaidAmount'] as num?)?.toDouble() ?? 0),
+      );
+      final newTotal = items.fold<double>(
+        0,
+        (amount, item) =>
+            amount +
+            (item.quantity == 0 ? 0 : item.quantity * item.unitPrice),
+      );
       if (credit && newTotal > 0 && remainingPaid > newTotal + .005) throw StateError('New total is below the amount already received.');
       final payments = <Map<String, dynamic>>[];
       for (final data in original.values) {
@@ -736,7 +745,12 @@ class FirebaseInventoryDataSource {
           payments.add(Map<String, dynamic>.from(event as Map));
         }
       }
-      var initialRemaining = remainingPaid - payments.fold<double>(0, (sum, event) => sum + ((event['amount'] as num?)?.toDouble() ?? 0));
+      var initialRemaining = remainingPaid -
+          payments.fold<double>(
+            0,
+            (amount, event) =>
+                amount + ((event['amount'] as num?)?.toDouble() ?? 0),
+          );
       initialRemaining = initialRemaining.clamp(0.0, double.infinity).toDouble();
       var paymentIndex = 0;
       var eventRemaining = payments.isEmpty ? 0.0 : (payments.first['amount'] as num).toDouble();
