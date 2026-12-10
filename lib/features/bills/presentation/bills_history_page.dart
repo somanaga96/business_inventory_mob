@@ -984,7 +984,7 @@ class _BillsHistoryState extends State<BillsHistory> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListTile(
+          if (!widget.readOnly) ListTile(
             leading: const Icon(Icons.print_outlined),
             title: const Text('Print with Bluetooth thermal printer'),
             onTap: () async {
@@ -1100,7 +1100,7 @@ class _BillsHistoryState extends State<BillsHistory> {
           ),
           if (widget.showDailySummary) DailyCollectionSummary(controller: widget.controller, date: selectedDate, compact: widget.todayOnly, showOverall: !widget.readOnly),
           const SizedBox(height: 10),
-          if (!widget.readOnly) Row(
+          Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
@@ -1109,7 +1109,8 @@ class _BillsHistoryState extends State<BillsHistory> {
                   label: const Text('Export'),
                 ),
               ),
-              Expanded(
+              if (!widget.readOnly) const SizedBox(width: 8),
+              if (!widget.readOnly) Expanded(
                 child: FilledButton.icon(
                   onPressed: () => _printSelectedDate(context, grouped),
                   icon: const Icon(Icons.print_outlined),
