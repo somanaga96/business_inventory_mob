@@ -151,6 +151,8 @@ class InventoryController {
     required String city,
     required String billNumber,
     required DateTime date,
+    required bool isCredit,
+    required double creditPaidAmount,
   }) => _dataSource.editLastSaleOrder(
     items: items,
     newItems: newItems,
@@ -158,6 +160,8 @@ class InventoryController {
     city: city,
     billNumber: billNumber,
     date: date,
+    isCredit: isCredit,
+    creditPaidAmount: creditPaidAmount,
   );
 
   Future<void> updateSaleOrder({
