@@ -76,10 +76,6 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
           }
         }
         final details = <Widget>[
-          metric('Total orders', '${bills.length}'),
-          metric('Total sales', money(sales)),
-          metric('Paid on selected orders (current)', money(sales-due), Colors.green),
-          metric('Pending credit (current)', money(due), Colors.deepOrange),
           const Divider(),
           metric('Order payments on date', money(initial+sameDayPayments)),
           metric('Old credit collected', money(old)),
@@ -88,10 +84,24 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
           const Text('Older repayments without recorded dates are not included in collections.', style: TextStyle(fontSize: 12)),
           if (incomplete) const Text('Some older order payments are estimated from the saved balance.', style: TextStyle(fontSize: 12)),
         ];
+        Widget headline(String label, String value, [Color? color]) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: Theme.of(context).textTheme.bodySmall), Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color))]);
         return Card(child: ExpansionTile(
           initiallyExpanded: !widget.compact,
           title: Text(widget.compact ? "Today's summary" : 'Sales & collections'),
-          subtitle: Text('Sales ${money(sales)} • Credit ${money(due)}'),
+          subtitle: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: headline('Total sales', money(sales))),
+                Expanded(child: headline('Orders', '${bills.length}')),
+              ]),
+              const SizedBox(height: 12),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: headline('Paid sales', money(sales-due), Colors.green)),
+                Expanded(child: headline('Pending credit', money(due), Colors.deepOrange)),
+              ]),
+            ]),
+          ),
           childrenPadding: const EdgeInsets.all(14),
           children: details,
         ));
