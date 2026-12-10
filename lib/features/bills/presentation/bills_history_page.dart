@@ -1119,29 +1119,13 @@ class _BillsHistoryState extends State<BillsHistory> {
             ],
           ),
           const SizedBox(height: 14),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.55,
-            children: [
-              SummaryMetricCard(
-                label: 'Total sales',
-                value: '₹${dailySales.toStringAsFixed(2)}',
-                icon: Icons.currency_rupee,
-                color: const Color(0xFF168B57),
-              ),
-              SummaryMetricCard(
-                label: 'Orders',
-                value: '${grouped.length}',
-                icon: Icons.receipt_long_outlined,
-                color: primary,
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
+          if (!widget.showDailySummary) Text('Sales Rs ${dailySales.toStringAsFixed(2)} · ${grouped.length} orders'),
+          const Text('Completed orders', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          Wrap(spacing: 8, children: [
+            for (final filter in ['All', 'Paid', 'Credit'])
+              ChoiceChip(label: Text(filter), selected: paymentFilter == filter, onSelected: (_) => setState(() => paymentFilter = filter)),
+          ]),
+          const SizedBox(height: 8),
           if (!snapshot.hasData)
             const Center(child: CircularProgressIndicator()),
           if (snapshot.hasData && grouped.isEmpty)
@@ -1152,7 +1136,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                 subtitle: Text('Completed orders will appear here.'),
               ),
             ),
-          ...grouped.entries.map((entry) {
+          ...grouped.entries.where((entry) => paymentFilter == 'All' || (paymentFilter == 'Credit' ? entry.value.any((doc) => saleDue(doc.data()) > .005) : !entry.value.any((doc) => saleDue(doc.data()) > .005))).map((entry) {
             final docs = entry.value;
             final firstData = docs.first.data();
             final customerName = '${firstData['party'] ?? ''}'.trim();
@@ -1176,168 +1160,71 @@ class _BillsHistoryState extends State<BillsHistory> {
               final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
               total += qty * price;
             }
+            final paid = (total-due).clamp(0.0, double.infinity).toDouble();
+            final progress = total > 0 ? (paid / total).clamp(0.0, 1.0).toDouble() : 0.0;
+            final units = docs.fold<int>(0, (sum, doc) => sum + ((doc.data()['quantity'] as num?)?.toInt() ?? 0));
+            Widget amount(String label, double value, Color? color) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(label, style: Theme.of(context).textTheme.bodySmall),
+                Text('Rs ${value.toStringAsFixed(2)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color))],
+            );
             return Card(
-              elevation: 0,
+              key: ValueKey(entry.key),
               margin: const EdgeInsets.only(bottom: 12),
-              child: ExpansionTile(
-                title: Text(
-                  entry.key,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: isCredit ? Colors.deepOrange : null,
-                  ),
-                ),
-                subtitle: Text(
-                  '${customerDetails.isEmpty ? 'Customer not specified' : customerDetails}${isCredit ? ' | CREDIT' : ' | PAID'}\n${docs.length} item(s)\nPaid Rs ${(total-due).toStringAsFixed(2)} | Pending Rs ${due.toStringAsFixed(2)}',
-                ),
-                trailing: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(orderTime),
-                    const SizedBox(height: 4),
-                    Text(
-                      '₹${total.toStringAsFixed(2)}',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ],
-                ),
+              child: Padding(padding: const EdgeInsets.all(14), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Table(
-                      columnWidths: const {
-                        0: FlexColumnWidth(2.8),
-                        1: FlexColumnWidth(.65),
-                        2: FlexColumnWidth(1.25),
-                        3: FlexColumnWidth(1.4),
-                      },
-                      border: TableBorder.all(
-                        color: Theme.of(context).dividerColor,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      children: [
-                        TableRow(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHighest,
-                          ),
-                          children: const [
-                            _OrderTableCell('Product', header: true),
-                            _OrderTableCell(
-                              'Qty',
-                              header: true,
-                              alignRight: true,
-                            ),
-                            _OrderTableCell(
-                              'Price',
-                              header: true,
-                              alignRight: true,
-                            ),
-                            _OrderTableCell(
-                              'Amount',
-                              header: true,
-                              alignRight: true,
-                            ),
-                          ],
-                        ),
-                        ...docs.map((doc) {
-                          final data = doc.data();
-                          final qty =
-                              (data['quantity'] as num?)?.toDouble() ?? 0;
-                          final price =
-                              (data['unitPrice'] as num?)?.toDouble() ?? 0;
-                          return TableRow(
-                            children: [
-                              _OrderTableCell(productName(data)),
-                              _OrderTableCell(
-                                '${qty.toInt()}',
-                                alignRight: true,
-                              ),
-                              _OrderTableCell(
-                                price.toStringAsFixed(2),
-                                alignRight: true,
-                              ),
-                              _OrderTableCell(
-                                (qty * price).toStringAsFixed(2),
-                                alignRight: true,
-                              ),
-                            ],
-                          );
-                        }),
-                      ],
-                    ),
+                  Row(children: [
+                    Expanded(child: Text(entry.key)),
+                    Text(isCredit ? 'CREDIT' : 'PAID', style: TextStyle(color: isCredit ? Colors.deepOrange : Colors.green, fontWeight: FontWeight.w800)),
+                  ]),
+                  const SizedBox(height: 10),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(customerName.isEmpty ? 'Customer not specified' : customerName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                      if (villageName.isNotEmpty) Text(villageName),
+                      Text(orderTime),
+                    ])),
+                    const SizedBox(width: 8),
+                    Expanded(child: amount('Order total', total, null)),
+                  ]),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(child: amount('Paid amount', paid, Colors.green)),
+                    const SizedBox(width: 8),
+                    Expanded(child: amount('Remaining', due, isCredit ? Colors.deepOrange : null)),
+                  ]),
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(value: progress, color: Colors.green, backgroundColor: Colors.deepOrange.withValues(alpha: .15)),
+                  const Divider(),
+                  ExpansionTile(
+                    key: PageStorageKey('products-${entry.key}'),
+                    tilePadding: EdgeInsets.zero,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    title: Text('${docs.length} product(s) · $units units'),
+                    children: [
+                      for (final doc in docs)
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(children: [
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(productName(doc.data()), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text('${doc.data()['quantity']} × Rs ${((doc.data()['unitPrice'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
+                          ])),
+                          const SizedBox(width: 8),
+                          Text('Rs ${saleValue(doc.data()).toStringAsFixed(2)}'),
+                        ])),
+                    ],
                   ),
-                  ...const <QueryDocumentSnapshot<Map<String, dynamic>>>[].map((
-                    doc,
-                  ) {
-                    final data = doc.data();
-                    final qty = (data['quantity'] as num?)?.toDouble() ?? 0;
-                    final price = (data['unitPrice'] as num?)?.toDouble() ?? 0;
-                    final mrp = (data['mrp'] as num?)?.toDouble() ?? price;
-                    return ListTile(
-                      title: Text(productName(data)),
-                      /* subtitle: Text(
-                      'Order ID: ${entry.key}\nQty: ${qty.toInt()}  ·  MRP: ₹${mrp.toStringAsFixed(2)}  ·  Price: ₹${price.toStringAsFixed(2)}',
-                    ),
-                    ), */
-                      subtitle: Text(
-                        'Qty: ${qty.toInt()}  •  MRP: Rs ${mrp.toStringAsFixed(2)}  •  Price: Rs ${price.toStringAsFixed(2)}',
-                      ),
-                      trailing: Text('₹${(qty * price).toStringAsFixed(2)}'),
-                    );
-                  }),
-                  if (!widget.readOnly) Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                    child: Row(
-                      children: [
-                        if (canMarkCredit) ...[
-                          Expanded(
-                            child: _OrderActionButton(
-                              onPressed: () => widget.controller.markSaleCredit(
-                                docs.map((doc) => doc.id).toList(),
-                              ),
-                              icon: Icons.credit_score,
-                              label: 'Mark credit',
-                              color: Colors.deepOrange,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        if (sameDay(selectedDate, DateTime.now())) ...[
-                          Expanded(
-                            child: _OrderActionButton(
-                              onPressed: () => _editTodayOrder(entry.key, docs),
-                              icon: Icons.edit_outlined,
-                              label: 'Edit',
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _OrderActionButton(
-                              onPressed: () =>
-                                  _deleteTodayOrder(entry.key, docs),
-                              icon: Icons.delete_outline,
-                              label: 'Delete',
-                              color: Colors.red,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        Expanded(
-                          child: _OrderActionButton(
-                            onPressed: () =>
-                                _printHistoryBill(context, entry.key, docs),
-                            icon: Icons.print_outlined,
-                            label: 'Print',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  if (!widget.readOnly) Wrap(spacing: 8, runSpacing: 8, children: [
+                    if (canMarkCredit) _OrderActionButton(onPressed: () => widget.controller.markSaleCredit(docs.map((doc) => doc.id).toList()), icon: Icons.credit_score, label: 'Mark credit', color: Colors.deepOrange),
+                    if (sameDay(selectedDate, DateTime.now())) ...[
+                      _OrderActionButton(onPressed: () => _editTodayOrder(entry.key, docs), icon: Icons.edit_outlined, label: 'Edit'),
+                      _OrderActionButton(onPressed: () => _deleteTodayOrder(entry.key, docs), icon: Icons.delete_outline, label: 'Delete', color: Colors.red),
+                    ],
+                    _OrderActionButton(onPressed: () => _printHistoryBill(context, entry.key, docs), icon: Icons.print_outlined, label: 'Print'),
+                  ]),
                 ],
-              ),
+              )),
             );
           }),
         ],
