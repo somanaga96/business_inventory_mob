@@ -507,7 +507,8 @@ class InventorySummaryBanner extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ),
+  );
 }
 
 class Metric extends StatelessWidget {

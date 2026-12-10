@@ -371,9 +371,7 @@ class _BillsHistoryState extends State<BillsHistory> {
               9: pw.FlexColumnWidth(.9),
             },
           ),
-          if (grouped.isNotEmpty)
-            if (widget.readOnly) SegmentedButton<String>(segments: const [ButtonSegment(value: 'All', label: Text('All')), ButtonSegment(value: 'Paid', label: Text('Paid')), ButtonSegment(value: 'Credit', label: Text('Credit'))], selected: {paymentFilter}, onSelectionChanged: (v) => setState(() => paymentFilter = v.first)),
-          ...grouped.entries.where((entry) { final due = entry.value.fold<double>(0, (sum, doc) => sum + saleDue(doc.data())); return !widget.readOnly || paymentFilter == 'All' || (paymentFilter == 'Credit' ? due > .005 : due <= .005); }).map((entry) {
+          ...grouped.entries.where((entry) { final due = entry.value.fold<double>(0, (amount, doc) => amount + saleDue(doc.data())); return !widget.readOnly || paymentFilter == 'All' || (paymentFilter == 'Credit' ? due > .005 : due <= .005); }).map((entry) {
               final docs = entry.value;
               final firstData = docs.first.data();
               final customer = '${firstData['party'] ?? ''}'.trim();
@@ -1168,7 +1166,7 @@ class _BillsHistoryState extends State<BillsHistory> {
               if (customerName.isNotEmpty) customerName,
               if (villageName.isNotEmpty) villageName,
             ].join('  ·  ');
-            final due = docs.fold<double>(0, (sum, doc) => sum + saleDue(doc.data()));
+            final due = docs.fold<double>(0, (amount, doc) => amount + saleDue(doc.data()));
             final isCredit = due > .005;
             final canMarkCredit = firstData['isCredit'] != true;
             double total = 0;
