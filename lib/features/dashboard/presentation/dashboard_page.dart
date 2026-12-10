@@ -108,9 +108,9 @@ class Dashboard extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
-            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            final effectiveWidth = width / (scale < 1 ? 1 : scale);
-            final columns = effectiveWidth < 300 ? 1 : effectiveWidth < 600 ? 2 : effectiveWidth < 900 ? 3 : 4;
+            // Use actual available layout width, not text scaling, for columns.
+            // Labels wrap and cards grow vertically at larger font sizes.
+            final columns = width < 240 ? 1 : width < 600 ? 2 : width < 900 ? 3 : 4;
             const gap = 12.0;
             final cardWidth = (width - gap * (columns - 1)) / columns;
             final metrics = <Widget>[
