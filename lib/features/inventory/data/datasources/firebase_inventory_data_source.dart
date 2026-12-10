@@ -592,7 +592,11 @@ class FirebaseInventoryDataSource {
     required String city,
     required String billNumber,
     required DateTime date,
+    required bool isCredit,
+    required double creditPaidAmount,
   }) async {
+    final total = items.fold<double>(0, (sum, item) => sum + item.quantity * item.unitPrice) + newItems.fold<double>(0, (sum, item) => sum + item.quantity * item.unitPrice);
+    if (!creditPaidAmount.isFinite || creditPaidAmount < 0 || creditPaidAmount > total + .005) throw StateError('Invalid paid amount.');
     final stockChanges = <String, int>{};
     for (final item in items) {
       stockChanges.update(
@@ -612,6 +616,18 @@ class FirebaseInventoryDataSource {
         .map((_) => _firestore.collection('transactions').doc())
         .toList();
     await _firestore.runTransaction((transaction) async {
+      for (final item in items) {
+        final snap = await transaction.get(_firestore.collection('transactions').doc(item.transactionId));
+        final data = snap.data();
+        if (data == null || data['note'] != billNumber || data['productId'] != item.productId || data['quantity'] != item.oldQuantity || data['type'] != 'Sale') throw StateError('Order changed. Reload before editing.');
+        if ((data['creditPayments'] as List?)?.isNotEmpty == true || (data['isCredit'] == true && data['paidAt'] != null)) throw StateError('Orders with subsequent repayments cannot be changed here.');
+      }
+      var remaining = isCredit ? creditPaidAmount : total;
+      Map<String, dynamic> payment(double lineTotal) {
+        final paid = remaining.clamp(0.0, lineTotal).toDouble();
+        remaining -= paid;
+        return {'isCredit': isCredit, 'creditPaidAmount': paid, 'initialPaidAmount': paid, 'debtStatus': paid >= lineTotal - .005 ? 'paid' : 'open'};
+      }
       final inventory = <String, DocumentSnapshot<Map<String, dynamic>>>{};
       for (final productId in stockChanges.keys) {
         final reference = _firestore.collection('inventory').doc(productId);
@@ -636,6 +652,7 @@ class FirebaseInventoryDataSource {
           transaction.delete(reference);
         } else {
           transaction.update(reference, {
+            ...payment(item.quantity * item.unitPrice),
             'quantity': item.quantity,
             'change': -item.quantity,
             'unitPrice': item.unitPrice,
@@ -649,6 +666,7 @@ class FirebaseInventoryDataSource {
         final item = newItems[index];
         final reference = newTransactionReferences[index];
         transaction.set(reference, {
+          ...payment(item.quantity * item.unitPrice),
           'productId': item.product.id,
           'productName': item.product.name,
           'imageUrl': item.product.imageUrl,
