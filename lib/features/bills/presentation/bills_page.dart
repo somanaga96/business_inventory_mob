@@ -365,6 +365,8 @@ class _BillsState extends State<Bills> {
             total: completedTotal,
             completedAt: completedAt,
             receiptBytes: completedReceipt,
+            isCredit: isCredit,
+            paidAmount: isCredit ? paidNow : completedTotal,
           );
         }
         customer.clear();
@@ -380,6 +382,30 @@ class _BillsState extends State<Bills> {
     }
   }
 
+  Future<void> _deleteLastOrder() async {
+    final order = lastCompletedOrder;
+    if (order == null || editingOrder != null) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Delete last order?'),
+      content: Text('Delete ${order.billNumber} and restore its stock? Confirm any received money has been returned.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+      ],
+    ));
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.controller.editLastSaleOrder(
+        items: order.items.map((item) => (transactionId: item.transactionId, productId: item.productId, oldQuantity: item.quantity, quantity: 0, unitPrice: item.unitPrice)).toList(),
+        newItems: [], party: order.customer, city: order.city, billNumber: order.billNumber,
+        date: order.completedAt, isCredit: false, creditPaidAmount: 0,
+      );
+      if (mounted) setState(() => lastCompletedOrder = null);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
+
   void _editLastOrder() {
     final order = lastCompletedOrder;
     if (order == null) {
@@ -387,6 +413,8 @@ class _BillsState extends State<Bills> {
     }
     setState(() {
       editingOrder = order;
+      isCredit = order.isCredit;
+      creditPayment.text = order.paidAmount.toStringAsFixed(2);
       cart
         ..clear()
         ..addEntries(order.items.map((item) => MapEntry(item.productId, item.quantity)));
@@ -402,6 +430,8 @@ class _BillsState extends State<Bills> {
   void _cancelLastOrderEdit() {
     setState(() {
       editingOrder = null;
+      isCredit = false;
+      creditPayment.text = '0';
       cart.clear();
       prices.clear();
       customer.clear();
@@ -422,6 +452,11 @@ class _BillsState extends State<Bills> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Shop/customer name and city are required.')),
       );
+      return;
+    }
+    final paidNow = isCredit ? double.tryParse(creditPayment.text) : total;
+    if (paidNow == null || !paidNow.isFinite || paidNow < 0 || paidNow > total + .005) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid paid amount.')));
       return;
     }
     final existingItems = order.items.map((item) => (
@@ -455,6 +490,8 @@ class _BillsState extends State<Bills> {
         city: city.text.trim(),
         billNumber: order.billNumber,
         date: order.completedAt,
+        isCredit: isCredit,
+        creditPaidAmount: paidNow,
       );
       final updatedItems = <_LastOrderItem>[];
       for (final item in order.items) {
@@ -491,6 +528,8 @@ class _BillsState extends State<Bills> {
         ),
         completedAt: order.completedAt,
         receiptBytes: null,
+        isCredit: isCredit,
+        paidAmount: paidNow,
       );
       if (!mounted) {
         return;
@@ -498,6 +537,8 @@ class _BillsState extends State<Bills> {
       setState(() {
         lastCompletedOrder = updatedOrder;
         editingOrder = null;
+      isCredit = false;
+      creditPayment.text = '0';
         cart.clear();
         prices.clear();
         customer.clear();
@@ -538,7 +579,7 @@ class _BillsState extends State<Bills> {
         unitPrice: prices[entry.key] ?? item.cost,
       ));
     }
-    final receiptBillNumber = billNumber;
+    final receiptBillNumber = editingOrder?.billNumber ?? billNumber;
     final receiptCustomer = customer.text.trim();
     final receiptCity = city.text.trim();
     final receiptTime = DateTime.now();
@@ -704,7 +745,7 @@ class _BillsState extends State<Bills> {
                   labelText: 'Bill no.',
                   border: OutlineInputBorder(),
                 ),
-                child: Text(billNumber, overflow: TextOverflow.ellipsis),
+                child: Text(editingOrder?.billNumber ?? billNumber, overflow: TextOverflow.ellipsis),
               ),
             ),
           ],
@@ -729,7 +770,7 @@ class _BillsState extends State<Bills> {
               ),
               SizedBox(
                 width: billNumberWidth,
-                child: Text('Bill no.\n$billNumber', textAlign: TextAlign.right, overflow: TextOverflow.ellipsis),
+                child: Text('Bill no.\n${editingOrder?.billNumber ?? billNumber}', textAlign: TextAlign.right, overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
@@ -740,7 +781,7 @@ class _BillsState extends State<Bills> {
           title: const Text('Credit order'),
           subtitle: Text(isCredit ? 'Payment is due from this customer.' : 'Paid now'),
           value: isCredit,
-          onChanged: editingOrder == null ? (value) => setState(() => isCredit = value) : null,
+          onChanged: (value) => setState(() => isCredit = value),
         ),
         if (isCredit) ...[
           const SizedBox(height: 10),
@@ -847,6 +888,7 @@ class _BillsState extends State<Bills> {
             order: lastCompletedOrder!,
             onPrint: () => _printLastOrder(lastCompletedOrder!),
             onEdit: editingOrder == null ? _editLastOrder : null,
+            onDelete: editingOrder == null ? _deleteLastOrder : null,
           ),
         ],
         const SizedBox(height: 88),
@@ -919,6 +961,8 @@ class _LastCompletedOrder {
     required this.total,
     required this.completedAt,
     required this.receiptBytes,
+    required this.isCredit,
+    required this.paidAmount,
   });
 
   final String billNumber;
@@ -928,6 +972,8 @@ class _LastCompletedOrder {
   final double total;
   final DateTime completedAt;
   final List<int>? receiptBytes;
+  final bool isCredit;
+  final double paidAmount;
 }
 
 class _LastOrderItem {
@@ -953,11 +999,13 @@ class _LastOrderCard extends StatelessWidget {
     required this.order,
     required this.onPrint,
     this.onEdit,
+    this.onDelete,
   });
 
   final _LastCompletedOrder order;
   final VoidCallback onPrint;
   final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -1028,6 +1076,8 @@ class _LastOrderCard extends StatelessWidget {
               label: const Text('Print order'),
             ),
           ),
+          Text('Paid Rs ${order.paidAmount.toStringAsFixed(2)} · Remaining Rs ${(order.total - order.paidAmount).clamp(0.0, double.infinity).toStringAsFixed(2)}'),
+          if (onDelete != null) TextButton.icon(onPressed: onDelete, icon: const Icon(Icons.delete_outline), label: const Text('Delete last order')),
           if (onEdit != null) ...[
             const SizedBox(height: 8),
             SizedBox(
