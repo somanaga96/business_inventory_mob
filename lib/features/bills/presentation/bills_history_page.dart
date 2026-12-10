@@ -667,6 +667,8 @@ class _BillsHistoryState extends State<BillsHistory> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (docs.any((doc) => doc.data()['isCredit'] == true))
+                  const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Credit order: saving changes recalculates the outstanding balance while retaining recorded repayments. To delete the entire order, use Delete and confirm the refund.')),
                 TextField(
                   controller: customer,
                   decoration: const InputDecoration(labelText: 'Customer'),
@@ -782,6 +784,7 @@ class _BillsHistoryState extends State<BillsHistory> {
         ));
       }
       try {
+        if (updates.every((item) => item.quantity == 0)) throw StateError('Use Delete order to remove all items and confirm the refund.');
         await widget.controller.updateSaleOrder(
           items: updates,
           party: customer.text.trim(),
@@ -817,7 +820,7 @@ class _BillsHistoryState extends State<BillsHistory> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete order?'),
-        content: Text('Delete order $orderNumber and restore its stock? Confirm any received money has been refunded.'),
+        content: Text('Delete order $orderNumber and restore its stock? All associated credit and repayment records will be removed from reports. Confirm any received money has been refunded.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
