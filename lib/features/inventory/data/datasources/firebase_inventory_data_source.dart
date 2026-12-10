@@ -515,6 +515,7 @@ class FirebaseInventoryDataSource {
           'isCredit': isCredit,
           'debtStatus': paidOnLine >= lineTotal - .005 ? 'paid' : 'open',
           'creditPaidAmount': paidOnLine,
+          'initialPaidAmount': paidOnLine,
           'inventoryAfter': after,
           'transactionDate': Timestamp.fromDate(date),
           'createdAt': FieldValue.serverTimestamp(),
@@ -528,36 +529,45 @@ class FirebaseInventoryDataSource {
   }
 
   Future<void> settleSaleDebt(List<String> transactionIds) async {
-    if (transactionIds.isEmpty) return;
-    final batch = _firestore.batch();
-    for (final id in transactionIds) {
-      batch.update(_firestore.collection('transactions').doc(id), {
-        'debtStatus': 'paid',
-        'paidAt': FieldValue.serverTimestamp(),
-      });
-    }
-    await batch.commit();
+    await _applyDebtPayment(transactionIds, null);
   }
 
   Future<void> recordDebtPayment({
     required List<({String id, double total, double paid})> items,
     required double amount,
   }) async {
-    var remainingPayment = amount;
-    final batch = _firestore.batch();
-    for (final item in items) {
-      if (remainingPayment <= 0) break;
-      final outstanding = item.total - item.paid;
-      final applied = remainingPayment > outstanding ? outstanding : remainingPayment;
-      final nextPaid = item.paid + applied;
-      batch.update(_firestore.collection('transactions').doc(item.id), {
-        'creditPaidAmount': nextPaid,
-        'debtStatus': nextPaid >= item.total - .005 ? 'paid' : 'open',
-        if (nextPaid >= item.total - .005) 'paidAt': FieldValue.serverTimestamp(),
-      });
-      remainingPayment -= applied;
-    }
-    await batch.commit();
+    if (!amount.isFinite || amount <= 0) throw StateError('Invalid payment');
+    await _applyDebtPayment(items.map((i) => i.id).toList(), amount);
+  }
+
+  Future<void> _applyDebtPayment(List<String> ids, double? amount) async {
+    if (ids.isEmpty) return;
+    final now = Timestamp.now();
+    await _firestore.runTransaction((tx) async {
+      final snapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
+      for (final id in ids.toSet()) {
+        snapshots.add(await tx.get(_firestore.collection('transactions').doc(id)));
+      }
+      var remaining = amount ?? double.infinity;
+      for (final snap in snapshots) {
+        final data = snap.data();
+        if (data == null || data['isCredit'] != true || data['debtStatus'] == 'paid') continue;
+        final total = ((data['quantity'] as num?)?.toDouble() ?? 0) * ((data['unitPrice'] as num?)?.toDouble() ?? 0);
+        final paid = (data['creditPaidAmount'] as num?)?.toDouble() ?? 0;
+        final due = total - paid;
+        if (due <= 0 || remaining <= 0) continue;
+        final applied = remaining < due ? remaining : due;
+        final next = paid + applied;
+        tx.update(snap.reference, {
+          'creditPaidAmount': next,
+          'debtStatus': next >= total - .005 ? 'paid' : 'open',
+          if (next >= total - .005) 'paidAt': FieldValue.serverTimestamp(),
+          'creditPayments': FieldValue.arrayUnion([{'amount': applied, 'date': now}]),
+        });
+        remaining -= applied;
+      }
+      if (amount != null && remaining > .005) throw StateError('Payment exceeds current outstanding balance.');
+    });
   }
 
   Future<void> markSaleCredit(List<String> transactionIds) async {
