@@ -115,13 +115,11 @@ class Dashboard extends StatelessWidget {
             final cardWidth = (width - gap * (columns - 1)) / columns;
             final metrics = <Widget>[
             Metric(
-              language == ProductNameLanguage.tamil
-                  ? 'பொருள் எண்ணிக்கை'
-                  : 'Total products',
-              '${products.length}',
-              Icons.inventory_2_outlined,
+              'Sales order cumulative',
+              'View',
+              Icons.receipt_long_outlined,
               primary,
-              onTap: () => openTab(1),
+              onTap: () => openTab(7),
             ),
             Metric(
               language == ProductNameLanguage.tamil
