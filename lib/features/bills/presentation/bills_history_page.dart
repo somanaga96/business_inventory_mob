@@ -12,9 +12,11 @@ class BillsHistory extends StatefulWidget {
     required this.language,
     this.todayOnly = false,
     this.readOnly = false,
+    this.showDailySummary = false,
   });
   final bool todayOnly;
   final bool readOnly;
+  final bool showDailySummary;
   final InventoryController controller;
   final List<Product> products;
   final ProductNameLanguage language;
@@ -1052,6 +1054,7 @@ class _BillsHistoryState extends State<BillsHistory> {
       }
       return ResponsivePage(
         children: [
+          if (widget.showDailySummary) DailyCollectionSummary(controller: widget.controller, compact: true),
           const Text(
             'Order history',
             style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
