@@ -74,6 +74,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
         controller: widget.controller,
         language: widget.language,
         showLastCompletedOrder: true,
+        showDailySummary: true,
       ),
       ResponsivePage(
         bottomPaddingFactor: .12,
