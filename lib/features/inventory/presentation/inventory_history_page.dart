@@ -47,6 +47,14 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
   String _formatDate(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
 
+  void _moveDate(int days) {
+    final next = DateTime(selectedDate.year, selectedDate.month, selectedDate.day + days);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (next.isBefore(DateTime(2020)) || next.isAfter(today)) return;
+    setState(() => selectedDate = next);
+  }
+
   Future<void> _pickDate() async {
     final value = await showDatePicker(
       context: context,
@@ -54,7 +62,7 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
     );
-    if (value != null) setState(() => selectedDate = value);
+    if (value != null && mounted) setState(() => selectedDate = value);
   }
 
   Future<void> _export(List<List<dynamic>> rows, DateTime date) async {
@@ -114,6 +122,9 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
     final selectedEnd = DateTime(
       selectedDate.year,
       selectedDate.month,
@@ -131,10 +142,28 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
           style: TextStyle(color: Color(0xFF8493AD)),
         ),
         const SizedBox(height: 18),
-        OutlinedButton.icon(
-          onPressed: _pickDate,
-          icon: const Icon(Icons.calendar_month_outlined),
-          label: Text('Stock on ${_formatDate(selectedDate)}'),
+        Row(
+          children: [
+            IconButton.outlined(
+              tooltip: 'Previous day',
+              onPressed: day.isAfter(DateTime(2020)) ? () => _moveDate(-1) : null,
+              icon: const Icon(Icons.chevron_left),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _pickDate,
+                icon: const Icon(Icons.calendar_month_outlined),
+                label: Text(_formatDate(selectedDate), textAlign: TextAlign.center),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              tooltip: 'Next day',
+              onPressed: day.isBefore(today) ? () => _moveDate(1) : null,
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         TextField(
