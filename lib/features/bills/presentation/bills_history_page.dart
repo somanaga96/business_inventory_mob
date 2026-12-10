@@ -1170,22 +1170,37 @@ class _BillsHistoryState extends State<BillsHistory> {
             );
             return Card(
               key: ValueKey(entry.key),
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(padding: const EdgeInsets.all(14), child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(children: [
-                    Expanded(child: Text(entry.key)),
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ExpansionTile(
+                key: PageStorageKey('order-${dateLabel(selectedDate)}-${entry.key}'),
+                initiallyExpanded: false,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                title: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: Text(customerName.isEmpty ? 'Customer not specified' : customerName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Rs ${total.toStringAsFixed(2)}', textAlign: TextAlign.end, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                ]),
+                subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const SizedBox(height: 4),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: Text(villageName.isEmpty ? 'City not specified' : villageName)),
+                    const SizedBox(width: 8),
                     Text(isCredit ? 'CREDIT' : 'PAID', style: TextStyle(color: isCredit ? Colors.deepOrange : Colors.green, fontWeight: FontWeight.w800)),
                   ]),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 4),
+                  Text(entry.key, style: Theme.of(context).textTheme.bodySmall),
+                ]),
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Divider(),
                   Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(customerName.isEmpty ? 'Customer not specified' : customerName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                      if (villageName.isNotEmpty) Text(villageName),
+                      Text('Order time', style: Theme.of(context).textTheme.bodySmall),
                       Text(orderTime),
                     ])),
-                    const SizedBox(width: 8),
                     Expanded(child: amount('Order total', total, null)),
                   ]),
                   const SizedBox(height: 12),
@@ -1224,7 +1239,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                     _OrderActionButton(onPressed: () => _printHistoryBill(context, entry.key, docs), icon: Icons.print_outlined, label: 'Print'),
                   ]),
                 ],
-              )),
+              ),
             );
           }),
         ],
