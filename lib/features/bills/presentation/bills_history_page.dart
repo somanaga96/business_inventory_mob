@@ -1171,7 +1171,6 @@ class _BillsHistoryState extends State<BillsHistory> {
                 : '-';
             final due = docs.fold<double>(0, (amount, doc) => amount + saleDue(doc.data()));
             final isCredit = due > .005;
-            final canMarkCredit = firstData['isCredit'] != true;
             double total = 0;
             for (final doc in docs) {
               final data = doc.data();
@@ -1247,7 +1246,6 @@ class _BillsHistoryState extends State<BillsHistory> {
                           Text('Rs ${saleValue(doc.data()).toStringAsFixed(2)}'),
                         ])),
                   if (!widget.readOnly) Wrap(spacing: 8, runSpacing: 8, children: [
-                    if (canMarkCredit) _OrderActionButton(onPressed: () => widget.controller.markSaleCredit(docs.map((doc) => doc.id).toList()), icon: Icons.credit_score, label: 'Mark credit', color: Colors.deepOrange),
                     if (sameDay(selectedDate, DateTime.now())) ...[
                       
                       
