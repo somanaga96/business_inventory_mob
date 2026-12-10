@@ -1,4 +1,5 @@
 import '../../../app_exports.dart';
+import 'daily_collection_summary.dart';
 
 class Bills extends StatefulWidget {
   const Bills({
@@ -8,6 +9,7 @@ class Bills extends StatefulWidget {
     required this.controller,
     required this.language,
     this.showLastCompletedOrder = false,
+    this.showDailySummary = false,
   });
   final List<Product> products;
   final Future<void> Function(
@@ -24,6 +26,7 @@ class Bills extends StatefulWidget {
   final InventoryController controller;
   final ProductNameLanguage language;
   final bool showLastCompletedOrder;
+  final bool showDailySummary;
   @override
   State<Bills> createState() => _BillsState();
 }
@@ -679,6 +682,7 @@ class _BillsState extends State<Bills> {
       children: [
         ResponsivePage(
           children: [
+        if (widget.showDailySummary) DailyCollectionSummary(controller: widget.controller, compact: true),
         if (!detailsEntered) ...[
         Row(
           children: [
