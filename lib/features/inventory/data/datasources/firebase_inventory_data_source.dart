@@ -707,7 +707,7 @@ class FirebaseInventoryDataSource {
   }) async {
     final stockChanges = <String, int>{};
     for (final item in items) {
-      if (item.quantity < 0) {
+      if (item.quantity < 0 || (item.quantity > 0 && (!item.unitPrice.isFinite || item.unitPrice < 0))) {
         throw ArgumentError.value(item.quantity, 'quantity', 'Cannot be negative');
       }
       stockChanges.update(
@@ -717,6 +717,22 @@ class FirebaseInventoryDataSource {
       );
     }
     await _firestore.runTransaction((transaction) async {
+      final original = <String, Map<String, dynamic>>{};
+      for (final item in items) {
+        final snap = await transaction.get(_firestore.collection('transactions').doc(item.transactionId));
+        final data = snap.data();
+        if (data == null || data['type'] != 'Sale' || data['productId'] != item.productId || data['quantity'] != item.oldQuantity) {
+          throw StateError('Order changed. Reload before editing.');
+        }
+        if ((data['creditPayments'] as List?)?.isNotEmpty == true || (data['isCredit'] == true && data['paidAt'] != null)) {
+          throw StateError('Orders with subsequent repayments cannot be edited or deleted.');
+        }
+        original[item.transactionId] = data;
+      }
+      final credit = original.values.any((data) => data['isCredit'] == true);
+      var remainingPaid = original.values.fold<double>(0, (sum, data) => sum + ((data['creditPaidAmount'] as num?)?.toDouble() ?? 0));
+      final newTotal = items.fold<double>(0, (sum, item) => sum + (item.quantity == 0 ? 0 : item.quantity * item.unitPrice));
+      if (credit && newTotal > 0 && remainingPaid > newTotal + .005) throw StateError('New total is below the amount already received.');
       final inventory = <String, DocumentSnapshot<Map<String, dynamic>>>{};
       for (final productId in stockChanges.keys) {
         final reference = _firestore.collection('inventory').doc(productId);
@@ -738,7 +754,14 @@ class FirebaseInventoryDataSource {
         if (item.quantity == 0) {
           transaction.delete(reference);
         } else {
+          final lineTotal = item.quantity * item.unitPrice;
+          final paid = credit ? remainingPaid.clamp(0.0, lineTotal).toDouble() : lineTotal;
+          remainingPaid -= paid;
           transaction.update(reference, {
+            'isCredit': credit,
+            'creditPaidAmount': paid,
+            'initialPaidAmount': paid,
+            'debtStatus': paid >= lineTotal - .005 ? 'paid' : 'open',
             'quantity': item.quantity,
             'change': -item.quantity,
             'unitPrice': item.unitPrice,
