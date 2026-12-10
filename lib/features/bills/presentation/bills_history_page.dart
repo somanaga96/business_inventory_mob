@@ -1,4 +1,5 @@
 import '../../../app_exports.dart';
+import 'daily_collection_summary.dart';
 
 import 'package:excel_plus/excel_plus.dart' as xlsx;
 import 'package:pdf/widgets.dart' as pw;
@@ -24,6 +25,7 @@ class BillsHistory extends StatefulWidget {
 class _BillsHistoryState extends State<BillsHistory> {
   DateTime selectedDate = DateTime.now();
   Timer? _dayTimer;
+  String paymentFilter = 'All';
 
   @override
   void initState() {
@@ -368,7 +370,8 @@ class _BillsHistoryState extends State<BillsHistory> {
             },
           ),
           if (grouped.isNotEmpty)
-            ...grouped.entries.map((entry) {
+            if (widget.readOnly) SegmentedButton<String>(segments: const [ButtonSegment(value: 'All', label: Text('All')), ButtonSegment(value: 'Paid', label: Text('Paid')), ButtonSegment(value: 'Credit', label: Text('Credit'))], selected: {paymentFilter}, onSelectionChanged: (v) => setState(() => paymentFilter = v.first)),
+          ...grouped.entries.where((entry) { final due = entry.value.fold<double>(0, (sum, doc) => sum + saleDue(doc.data())); return !widget.readOnly || paymentFilter == 'All' || (paymentFilter == 'Credit' ? due > .005 : due <= .005); }).map((entry) {
               final docs = entry.value;
               final firstData = docs.first.data();
               final customer = '${firstData['party'] ?? ''}'.trim();
@@ -1162,13 +1165,8 @@ class _BillsHistoryState extends State<BillsHistory> {
               if (customerName.isNotEmpty) customerName,
               if (villageName.isNotEmpty) villageName,
             ].join('  ·  ');
-            final isCredit = docs.any((doc) {
-              final data = doc.data();
-              final total = ((data['quantity'] as num?)?.toDouble() ?? 0) *
-                  ((data['unitPrice'] as num?)?.toDouble() ?? 0);
-              final paid = (data['creditPaidAmount'] as num?)?.toDouble() ?? 0;
-              return data['isCredit'] == true && total - paid > .005;
-            });
+            final due = docs.fold<double>(0, (sum, doc) => sum + saleDue(doc.data()));
+            final isCredit = due > .005;
             final canMarkCredit = firstData['isCredit'] != true;
             double total = 0;
             for (final doc in docs) {
@@ -1189,7 +1187,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                   ),
                 ),
                 subtitle: Text(
-                  '${customerDetails.isEmpty ? 'Customer not specified' : customerDetails}${isCredit ? ' | CREDIT' : ''}\n${docs.length} item(s)',
+                  '${customerDetails.isEmpty ? 'Customer not specified' : customerDetails}${isCredit ? ' | CREDIT' : ' | PAID'}\n${docs.length} item(s)\nPaid Rs ${(total-due).toStringAsFixed(2)} | Pending Rs ${due.toStringAsFixed(2)}',
                 ),
                 trailing: Column(
                   mainAxisSize: MainAxisSize.min,
