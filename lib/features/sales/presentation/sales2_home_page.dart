@@ -74,7 +74,6 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
         controller: widget.controller,
         language: widget.language,
         showLastCompletedOrder: true,
-        showDailySummary: true,
       ),
       ResponsivePage(
         bottomPaddingFactor: .12,
@@ -137,7 +136,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
           ),
         ],
       ),
-      BillsHistory(controller: widget.controller, products: widget.products, todayOnly: true, readOnly: true, language: widget.language),
+      BillsHistory(controller: widget.controller, products: widget.products, todayOnly: true, readOnly: true, showDailySummary: true, language: widget.language),
       DebtPage(controller: widget.controller),
     ];
 
