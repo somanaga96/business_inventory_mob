@@ -646,12 +646,7 @@ class _BillsHistoryState extends State<BillsHistory> {
     String orderNumber,
     List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
   ) async {
-    if (!sameDay(selectedDate, DateTime.now())) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Only today\'s orders can be edited.')),
-      );
-      return;
-    }
+    if (widget.readOnly) return;
     final first = docs.first.data();
     final customer = TextEditingController(text: '${first['party'] ?? ''}');
     final city = TextEditingController(text: '${first['city'] ?? ''}');
@@ -761,9 +756,9 @@ class _BillsHistoryState extends State<BillsHistory> {
           >[];
       for (var index = 0; index < docs.length; index++) {
         final data = docs[index].data();
-        final quantity = int.tryParse(quantities[index].text) ?? 0;
+        final quantity = int.tryParse(quantities[index].text) ?? -1;
         final price = double.tryParse(prices[index].text) ?? -1;
-        if (quantity < 0 || (quantity > 0 && price < 0)) {
+        if (quantity < 0 || (quantity > 0 && (!price.isFinite || price < 0))) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
@@ -817,17 +812,12 @@ class _BillsHistoryState extends State<BillsHistory> {
     String orderNumber,
     List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
   ) async {
-    if (!sameDay(selectedDate, DateTime.now())) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Only today\'s orders can be deleted.')),
-      );
-      return;
-    }
+    if (widget.readOnly) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete order?'),
-        content: Text('Delete order $orderNumber and restore its stock?'),
+        content: Text('Delete order $orderNumber and restore its stock? Confirm any received money has been refunded.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -1255,10 +1245,8 @@ class _BillsHistoryState extends State<BillsHistory> {
                           Text('Rs ${saleValue(doc.data()).toStringAsFixed(2)}'),
                         ])),
                   if (!widget.readOnly) Wrap(spacing: 8, runSpacing: 8, children: [
-                    if (sameDay(selectedDate, DateTime.now())) ...[
-                      
-                      
-                    ],
+                    _OrderActionButton(onPressed: () => _editTodayOrder(entry.key, docs), icon: Icons.edit_outlined, label: 'Edit'),
+                    _OrderActionButton(onPressed: () => _deleteTodayOrder(entry.key, docs), icon: Icons.delete_outline, label: 'Delete'),
                     _OrderActionButton(onPressed: () => _printHistoryBill(context, entry.key, docs), icon: Icons.print_outlined, label: 'Print'),
                   ]),
                 ],
