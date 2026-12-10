@@ -1,5 +1,4 @@
 import '../../../app_exports.dart';
-import '../../bills/presentation/daily_collection_summary.dart';
 
 class Dashboard extends StatelessWidget {
   /*
@@ -99,7 +98,6 @@ class Dashboard extends StatelessWidget {
     return ResponsivePage(
       children: [
         BillsOverviewCard(controller: controller, openBills: () => openTab(6)),
-        DailyCollectionSummary(controller: controller, showOverall: true),
         const SizedBox(height: 14),
         InventorySummaryBanner(
           value: value,
