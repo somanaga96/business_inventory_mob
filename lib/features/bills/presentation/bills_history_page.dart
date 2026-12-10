@@ -1054,7 +1054,6 @@ class _BillsHistoryState extends State<BillsHistory> {
       }
       return ResponsivePage(
         children: [
-          if (widget.showDailySummary) DailyCollectionSummary(controller: widget.controller, compact: true),
           const Text(
             'Order history',
             style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
@@ -1101,6 +1100,7 @@ class _BillsHistoryState extends State<BillsHistory> {
               ),
             ],
           ),
+          if (widget.showDailySummary) DailyCollectionSummary(controller: widget.controller, date: selectedDate, compact: widget.todayOnly, showOverall: !widget.readOnly),
           const SizedBox(height: 10),
           if (!widget.readOnly) Row(
             children: [
