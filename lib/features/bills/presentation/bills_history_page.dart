@@ -79,6 +79,9 @@ class _BillsHistoryState extends State<BillsHistory> {
         'MRP',
         'Unit price',
         'Item total',
+        'Paid amount (item)',
+        'Pending credit (item)',
+        'Order status',
       ],
     ];
     for (final entry in grouped.entries) {
@@ -104,6 +107,9 @@ class _BillsHistoryState extends State<BillsHistory> {
           mrp,
           price,
           quantity * price,
+          quantity * price - saleDue(data),
+          saleDue(data),
+          docs.any((d) => saleDue(d.data()) > .005) ? 'CREDIT' : 'PAID',
         ]);
       }
     }
@@ -123,6 +129,9 @@ class _BillsHistoryState extends State<BillsHistory> {
         'Items',
         'Quantity',
         'Bill total',
+        'Paid amount',
+        'Pending credit',
+        'Status',
       ],
     ];
     for (final entry in grouped.entries) {
@@ -150,6 +159,9 @@ class _BillsHistoryState extends State<BillsHistory> {
         docs.length,
         quantity,
         total,
+        total - docs.fold<double>(0, (sum, doc) => sum + saleDue(doc.data())),
+        docs.fold<double>(0, (sum, doc) => sum + saleDue(doc.data())),
+        docs.any((doc) => saleDue(doc.data()) > .005) ? 'CREDIT' : 'PAID',
       ]);
     }
     return rows;
@@ -228,6 +240,8 @@ class _BillsHistoryState extends State<BillsHistory> {
       0.0,
       (total, docs) => total + billTotal(docs),
     );
+    final pendingCredit = grouped.values.fold<double>(0, (sum, docs) => sum + docs.fold<double>(0, (due, doc) => due + saleDue(doc.data())));
+    final paidSales = totalSales - pendingCredit;
     final itemsSold = grouped.values.fold<int>(
       0,
       (total, docs) =>
@@ -320,6 +334,8 @@ class _BillsHistoryState extends State<BillsHistory> {
                   tableCell('Orders', header: true),
                   tableCell('Items sold', header: true),
                   tableCell('Average bill', header: true),
+                  tableCell('Paid sales', header: true),
+                  tableCell('Pending credit', header: true),
                 ],
               ),
               pw.TableRow(
@@ -328,6 +344,8 @@ class _BillsHistoryState extends State<BillsHistory> {
                   tableCell('${grouped.length}'),
                   tableCell('$itemsSold'),
                   tableCell('Rs ${averageBill.toStringAsFixed(2)}'),
+                  tableCell('Rs ${paidSales.toStringAsFixed(2)}'),
+                  tableCell('Rs ${pendingCredit.toStringAsFixed(2)}'),
                 ],
               ),
             ],
@@ -382,6 +400,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                   ? rawOrderDate.toDate()
                   : null;
               final total = billTotal(docs);
+              final due = docs.fold<double>(0, (sum, doc) => sum + saleDue(doc.data()));
               return pw.Container(
                 margin: const pw.EdgeInsets.only(bottom: 16),
                 child: pw.Column(
@@ -418,6 +437,10 @@ class _BillsHistoryState extends State<BillsHistory> {
                         'Date: ${orderDate == null ? '-' : dateLabel(orderDate)}  Time: ${orderDate == null ? '-' : _timeLabel(orderDate)}\nCustomer: ${pdfText(customer.isEmpty ? 'Not specified' : customer)}    City/Village: ${pdfText(city.isEmpty ? 'Not specified' : city)}',
                         style: const pw.TextStyle(fontSize: 9),
                       ),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(bottom: 8),
+                      child: pw.Text('Status: ${due > .005 ? 'CREDIT' : 'PAID'}    Paid: Rs ${(total - due).toStringAsFixed(2)}    Pending: Rs ${due.toStringAsFixed(2)}', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                     ),
                     pw.Table(
                       border: pw.TableBorder.all(color: PdfColors.grey400),
