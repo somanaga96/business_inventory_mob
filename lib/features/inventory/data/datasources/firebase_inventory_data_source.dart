@@ -724,15 +724,22 @@ class FirebaseInventoryDataSource {
         if (data == null || data['type'] != 'Sale' || data['productId'] != item.productId || data['quantity'] != item.oldQuantity) {
           throw StateError('Order changed. Reload before editing.');
         }
-        if ((data['creditPayments'] as List?)?.isNotEmpty == true || (data['isCredit'] == true && data['paidAt'] != null)) {
-          throw StateError('Orders with subsequent repayments cannot be edited or deleted.');
-        }
         original[item.transactionId] = data;
       }
       final credit = original.values.any((data) => data['isCredit'] == true);
       var remainingPaid = original.values.fold<double>(0, (sum, data) => sum + ((data['creditPaidAmount'] as num?)?.toDouble() ?? 0));
       final newTotal = items.fold<double>(0, (sum, item) => sum + (item.quantity == 0 ? 0 : item.quantity * item.unitPrice));
       if (credit && newTotal > 0 && remainingPaid > newTotal + .005) throw StateError('New total is below the amount already received.');
+      final payments = <Map<String, dynamic>>[];
+      for (final data in original.values) {
+        for (final event in (data['creditPayments'] as List? ?? [])) {
+          payments.add(Map<String, dynamic>.from(event as Map));
+        }
+      }
+      var initialRemaining = remainingPaid - payments.fold<double>(0, (sum, event) => sum + ((event['amount'] as num?)?.toDouble() ?? 0));
+      initialRemaining = initialRemaining.clamp(0.0, double.infinity).toDouble();
+      var paymentIndex = 0;
+      var eventRemaining = payments.isEmpty ? 0.0 : (payments.first['amount'] as num).toDouble();
       final inventory = <String, DocumentSnapshot<Map<String, dynamic>>>{};
       for (final productId in stockChanges.keys) {
         final reference = _firestore.collection('inventory').doc(productId);
@@ -757,10 +764,26 @@ class FirebaseInventoryDataSource {
           final lineTotal = item.quantity * item.unitPrice;
           final paid = credit ? remainingPaid.clamp(0.0, lineTotal).toDouble() : lineTotal;
           remainingPaid -= paid;
+          final initial = credit ? initialRemaining.clamp(0.0, paid).toDouble() : paid;
+          initialRemaining -= initial;
+          var capacity = paid - initial;
+          final linePayments = <Map<String, dynamic>>[];
+          while (capacity > .0000001 && paymentIndex < payments.length) {
+            final applied = eventRemaining.clamp(0.0, capacity).toDouble();
+            if (applied > 0) linePayments.add({...payments[paymentIndex], 'amount': applied});
+            capacity -= applied;
+            eventRemaining -= applied;
+            if (eventRemaining <= .0000001) {
+              paymentIndex++;
+              if (paymentIndex < payments.length) eventRemaining = (payments[paymentIndex]['amount'] as num).toDouble();
+            }
+          }
           transaction.update(reference, {
             'isCredit': credit,
             'creditPaidAmount': paid,
-            'initialPaidAmount': paid,
+            'initialPaidAmount': initial,
+            'creditPayments': linePayments,
+            'paidAt': FieldValue.delete(),
             'debtStatus': paid >= lineTotal - .005 ? 'paid' : 'open',
             'quantity': item.quantity,
             'change': -item.quantity,
