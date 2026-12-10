@@ -1212,13 +1212,8 @@ class _BillsHistoryState extends State<BillsHistory> {
                   const SizedBox(height: 10),
                   LinearProgressIndicator(value: progress, color: Colors.green, backgroundColor: Colors.deepOrange.withValues(alpha: .15)),
                   const Divider(),
-                  ExpansionTile(
-                    key: PageStorageKey('products-${entry.key}'),
-                    tilePadding: EdgeInsets.zero,
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    title: Text('${docs.length} product(s) · $units units'),
-                    children: [
+                  Text('${docs.length} product(s) · $units units', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
                       for (final doc in docs)
                         Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(children: [
                           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1228,8 +1223,6 @@ class _BillsHistoryState extends State<BillsHistory> {
                           const SizedBox(width: 8),
                           Text('Rs ${saleValue(doc.data()).toStringAsFixed(2)}'),
                         ])),
-                    ],
-                  ),
                   if (!widget.readOnly) Wrap(spacing: 8, runSpacing: 8, children: [
                     if (canMarkCredit) _OrderActionButton(onPressed: () => widget.controller.markSaleCredit(docs.map((doc) => doc.id).toList()), icon: Icons.credit_score, label: 'Mark credit', color: Colors.deepOrange),
                     if (sameDay(selectedDate, DateTime.now())) ...[
