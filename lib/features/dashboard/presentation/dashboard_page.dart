@@ -115,11 +115,13 @@ class Dashboard extends StatelessWidget {
             final cardWidth = (width - gap * (columns - 1)) / columns;
             final metrics = <Widget>[
             Metric(
-              'Sales order cumulative',
-              'View',
-              Icons.receipt_long_outlined,
-              primary,
-              onTap: () => openTab(7),
+              language == ProductNameLanguage.tamil
+                  ? 'இருப்பு எச்சரிக்கைகள்'
+                  : 'Stock alerts',
+              '$lowStock',
+              Icons.warning_amber_rounded,
+              const Color(0xFFF59E0B),
+              onTap: () => openTab(8),
             ),
             Metric(
               language == ProductNameLanguage.tamil
@@ -131,13 +133,11 @@ class Dashboard extends StatelessWidget {
               onTap: () => openTab(2),
             ),
             Metric(
-              language == ProductNameLanguage.tamil
-                  ? 'இருப்பு எச்சரிக்கைகள்'
-                  : 'Stock alerts',
-              '$lowStock',
-              Icons.warning_amber_rounded,
-              const Color(0xFFF59E0B),
-              onTap: () => openTab(8),
+              'Sales order cumulative',
+              'View',
+              Icons.receipt_long_outlined,
+              primary,
+              onTap: () => openTab(7),
             ),
             Metric(
               'Business summary',
