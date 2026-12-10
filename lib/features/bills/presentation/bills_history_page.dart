@@ -1249,8 +1249,8 @@ class _BillsHistoryState extends State<BillsHistory> {
                   if (!widget.readOnly) Wrap(spacing: 8, runSpacing: 8, children: [
                     if (canMarkCredit) _OrderActionButton(onPressed: () => widget.controller.markSaleCredit(docs.map((doc) => doc.id).toList()), icon: Icons.credit_score, label: 'Mark credit', color: Colors.deepOrange),
                     if (sameDay(selectedDate, DateTime.now())) ...[
-                      _OrderActionButton(onPressed: () => _editTodayOrder(entry.key, docs), icon: Icons.edit_outlined, label: 'Edit'),
-                      _OrderActionButton(onPressed: () => _deleteTodayOrder(entry.key, docs), icon: Icons.delete_outline, label: 'Delete', color: Colors.red),
+                      
+                      
                     ],
                     _OrderActionButton(onPressed: () => _printHistoryBill(context, entry.key, docs), icon: Icons.print_outlined, label: 'Print'),
                   ]),
