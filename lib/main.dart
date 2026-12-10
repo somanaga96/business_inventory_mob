@@ -436,6 +436,7 @@ class _InventoryHomeState extends State<InventoryHome> {
           submit: recordTransaction,
           controller: controller,
           language: productLanguage,
+          showLastCompletedOrder: true,
         ),
         BillsHistory(
           controller: controller,
