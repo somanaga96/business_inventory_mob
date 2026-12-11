@@ -487,84 +487,45 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     );
   }
 
-  Widget _tableColumns(List<Widget> cells) => Row(
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: [
-      for (var i = 0; i < cells.length; i++)
-        Expanded(flex: const [1, 4, 3, 2, 4][i], child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: cells[i],
-        )),
-    ],
-  );
-
-  Widget _tableHeader() {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      color: scheme.primaryContainer,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-      child: DefaultTextStyle(
-        style: TextStyle(color: scheme.onPrimaryContainer, fontSize: 12, fontWeight: FontWeight.bold),
-        child: _tableColumns([
-          const Text('#'),
-          Text(_text('Product', 'பொருள்')),
-          Text(_text('Qty × Price', 'அளவு × விலை')),
-          Text(_text('Type', 'வகை')),
-          Text(_text('Amount', 'தொகை'), textAlign: TextAlign.end),
-        ]),
-      ),
-    );
-  }
-
   Widget _movementRow(QueryDocumentSnapshot<Map<String, dynamic>> doc, int index) {
     final data = doc.data();
     final open = expandedId == doc.id;
+    final code = _isExpense(data) ? 'E' : _isPurchase(data) ? 'B' : 'L';
+    final qty = _qty(data);
+    final price = _price(data);
+    final total = _total(data);
     final scheme = Theme.of(context).colorScheme;
-    final purchase = _isPurchase(data);
-    final expense = _isExpense(data);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final color = purchase
-        ? (dark ? Colors.green.shade200 : Colors.green.shade900)
-        : (dark ? Colors.orange.shade200 : Colors.deepOrange.shade900);
-    final label = expense ? _text('Expense', 'செலவு') : purchase ? _text('Buy', 'வரவு') : _text('Loss', 'இழப்பு');
-    return Column(
-      key: ValueKey(doc.id),
-      children: [
-        GestureDetector(
-          onHorizontalDragEnd: (details) {
-            final velocity = details.primaryVelocity ?? 0;
-            if (velocity < -30) {
-              setState(() => expandedId = doc.id);
-            } else if (velocity > 30 && open) {
-              setState(() => expandedId = null);
-            }
-          },
-          child: InkWell(
-            onTap: () => setState(() => expandedId = open ? null : doc.id),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-              child: _tableColumns([
-                Text('$index', style: const TextStyle(fontSize: 12)),
-                Text(_productName(data), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                Text('${_qty(data)} × ${_price(data).toStringAsFixed(2)}', style: const TextStyle(fontSize: 12)),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-                  decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(8)),
-                  child: Text(label, textAlign: TextAlign.center, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
-                ),
-                Text('Rs ${_total(data).toStringAsFixed(2)}', textAlign: TextAlign.end, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-              ]),
-            ),
-          ),
-        ),
-        if (open)
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
-            TextButton.icon(style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: () { setState(() => expandedId = null); _deleteMovement(doc); }, icon: const Icon(Icons.delete_outline), label: Text(_text('Delete', 'நீக்கு'))),
-          ]),
-        const Divider(height: 1),
-      ],
+    final base = code == 'B' ? Colors.green : code == 'S' ? Colors.blue : code == 'E' ? Colors.red : Colors.deepOrange;
+    final color = dark ? base.shade200 : base.shade900;
+    final content = Container(
+      margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(10), border: Border(left: BorderSide(color: color, width: 4))),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+      child: Row(children: [
+        Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: scheme.secondaryContainer, shape: BoxShape.circle), child: Text('$index', style: TextStyle(color: scheme.onSecondaryContainer, fontWeight: FontWeight.bold))),
+        const SizedBox(width: 8),
+        Expanded(flex: 5, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_productName(data), style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text('$qty × ${price.toStringAsFixed(2)}', style: Theme.of(context).textTheme.bodySmall),
+        ])),
+        const SizedBox(width: 6),
+        Tooltip(message: code == 'B' ? 'Buy' : code == 'S' ? 'Sale' : code == 'E' ? 'Expense' : 'Loss', child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(7)), child: Text(code, style: TextStyle(color: color, fontWeight: FontWeight.bold)))),
+        const SizedBox(width: 8),
+        Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: Text(total.toStringAsFixed(2), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800)))),
+      ]),
     );
+    return Column(key: ValueKey(doc.id), children: [
+      GestureDetector(onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity < -30) setState(() => expandedId = doc.id);
+        if (velocity > 30 && open) setState(() => expandedId = null);
+      }, child: InkWell(onTap: () => setState(() => expandedId = open ? null : doc.id), child: content)),
+      if (open) Wrap(alignment: WrapAlignment.end, children: [
+        TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
+        TextButton.icon(style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: () { setState(() => expandedId = null); _deleteMovement(doc); }, icon: const Icon(Icons.delete_outline), label: Text(_text('Delete', 'நீக்கு'))),
+      ]),
+    ]);
   }
 
   @override
@@ -664,7 +625,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                     : '${docs.length} movement ${docs.length == 1 ? 'entry' : 'entries'}',
               ),
               trailing: Text(
-                'Rs ${sum.toStringAsFixed(2)}',
+                '${sum.toStringAsFixed(2)}',
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
@@ -719,13 +680,12 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Rs ${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text('${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(width: 6),
                     const Icon(Icons.unfold_more),
                   ],
                 ),
                 children: [
-                  _tableHeader(),
                   for (var index = 0; index < entry.value.length; index++)
                     _movementRow(entry.value[index], index + 1),
                 ],
