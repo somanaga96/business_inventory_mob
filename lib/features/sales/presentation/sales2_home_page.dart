@@ -51,6 +51,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     Color stockColor(Product p) => p.quantity <= 0 ? scheme.error : p.low ? (dark ? Colors.orange.shade200 : Colors.orange.shade900) : (dark ? Colors.green.shade200 : Colors.green.shade900);
     final visibleProducts = widget.products.where((product) {
+      if (product.quantity <= 0) return false;
       final search = [
         product.productNumber?.toString(),
         product.name,
@@ -62,7 +63,6 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
       final matchesStock = switch (stockStatus) {
         'In stock' => product.quantity > 0,
         'Low stock' => product.quantity > 0 && product.low,
-        'Out of stock' => product.quantity <= 0,
         _ => true,
       };
       return matchesStock && search.contains(query.trim().toLowerCase());
@@ -124,7 +124,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
               decoration: const InputDecoration(labelText: 'Stock status', border: OutlineInputBorder()),
               child: DropdownButtonHideUnderline(child: DropdownButton<String>(
                 isExpanded: true, value: stockStatus,
-                items: [for (final status in ['All stock', 'In stock', 'Low stock', 'Out of stock']) DropdownMenuItem(value: status, child: Text(status, overflow: TextOverflow.ellipsis))],
+                items: [for (final status in ['In stock', 'Low stock']) DropdownMenuItem(value: status, child: Text(status, overflow: TextOverflow.ellipsis))],
                 onChanged: (value) { if (value != null) setState(() => stockStatus = value); },
               )),
             )),
@@ -154,9 +154,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
                   if (product.unitsPerTray != null) product.trayLabelFor(product.quantity)!,
                 ].join('\n')),
                 trailing: Text(
-                  product.quantity > 0
-                      ? '${product.quantity} available'
-                      : 'Out of stock',
+                  '${product.quantity} available',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     color: stockColor(product),
