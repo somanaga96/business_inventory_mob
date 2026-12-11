@@ -21,6 +21,14 @@ class _HistoryPageState extends State<HistoryPage> {
   DateTime from = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime to = DateTime.now();
   String filter = 'All';
+  final search = TextEditingController();
+  bool filtersOpen = true;
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   bool get _isTamil => widget.language == ProductNameLanguage.tamil;
   String _text(String english, String tamil) => _isTamil ? tamil : english;
@@ -58,6 +66,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   bool _matches(Map<String, dynamic> data) => switch (filter) {
+    'Loss' => _movementCode(data) == 'L',
     'Purchases' => _type(data) == 'purchase',
     'Orders' => _type(data) == 'sale',
     'Damage' => _type(data) == 'damage',
@@ -66,31 +75,8 @@ class _HistoryPageState extends State<HistoryPage> {
     _ => true,
   };
 
-  IconData _icon(Map<String, dynamic> data) => switch (_type(data)) {
-    'purchase' => Icons.add_shopping_cart_outlined,
-    'sale' => Icons.receipt_long_outlined,
-    'damage' => Icons.broken_image_outlined,
-    'stolen' => Icons.lock_outline,
-    'adjustment' => Icons.tune_outlined,
-    _ => Icons.swap_horiz,
-  };
-
-  Color _color(Map<String, dynamic> data) => switch (_type(data)) {
-    'purchase' => const Color(0xFF168B57),
-    'sale' => primary,
-    'damage' => const Color(0xFFD34C4C),
-    'stolen' => const Color(0xFF8B5A2B),
-    'adjustment' => Colors.blueGrey,
-    _ => Colors.blueGrey,
-  };
-
   String _date(DateTime date) =>
       '${date.day.toString().padLeft(2, '0')}-${date.month.toString().padLeft(2, '0')}-${date.year}';
-
-  String _shortDate(DateTime date) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return '${date.day.toString().padLeft(2, '0')}_${months[date.month - 1]}';
-  }
 
   /// Compact movement labels: Buy, Sell, and Loss.
   String _movementCode(Map<String, dynamic> data) => switch (_type(data)) {
@@ -253,12 +239,45 @@ class _HistoryPageState extends State<HistoryPage> {
     }
   }
 
+  double _sum(List<QueryDocumentSnapshot<Map<String, dynamic>>> entries, String code) =>
+      entries.where((doc) => _movementCode(doc.data()) == code).fold<double>(0, (sum, doc) => sum + _quantity(doc.data()) * _price(doc.data()));
+
+  Widget _metric(String label, double value, Color color) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [Text(label), Text('Rs ${value.toStringAsFixed(2)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color))],
+  );
+
+  Widget _historyRow(Map<String, dynamic> data, int index) {
+    final code = _movementCode(data);
+    final color = code == 'S' ? Colors.green : code == 'L' ? Colors.deepOrange : Theme.of(context).colorScheme.primary;
+    final qty = _quantity(data);
+    final price = _price(data);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('$index', style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(width: 6),
+        Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: color.withValues(alpha: .14), borderRadius: BorderRadius.circular(6)), child: Text(code, style: TextStyle(color: color, fontWeight: FontWeight.bold))),
+        const SizedBox(width: 8),
+        Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_productName(data), style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text('$qty × Rs ${price.toStringAsFixed(2)}', style: Theme.of(context).textTheme.bodySmall),
+        ])),
+        const SizedBox(width: 6),
+        Flexible(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text('Rs ${(qty * price).toStringAsFixed(2)}', textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(_label(data), textAlign: TextAlign.end, style: TextStyle(color: color, fontSize: 12)),
+        ])),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
     stream: widget.controller.transactionsForRange(from, to),
     builder: (context, snapshot) {
       final entries = (snapshot.data?.docs ?? [])
-          .where((doc) => _matches(doc.data()))
+          .where((doc) => _matches(doc.data()) && _productName(doc.data()).toLowerCase().contains(search.text.trim().toLowerCase()))
           .toList()
         ..sort((a, b) => (_when(b.data()) ?? DateTime(0)).compareTo(_when(a.data()) ?? DateTime(0)));
       final byDate = <DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
@@ -273,23 +292,59 @@ class _HistoryPageState extends State<HistoryPage> {
           Text(_text('History', 'வரலாறு'), style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(_text('Purchases, orders, damage, and stolen stock in one place.', 'கொள்முதல், ஆர்டர்கள், சேதம் மற்றும் திருடப்பட்ட இருப்புகள் ஒரே இடத்தில்.')),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(child: OutlinedButton.icon(onPressed: () => _pickDate(true), icon: const Icon(Icons.calendar_today_outlined), label: Text('${_text('From', 'முதல்')} ${_date(from)}'))),
-              const SizedBox(width: 10),
-              Expanded(child: OutlinedButton.icon(onPressed: () => _pickDate(false), icon: const Icon(Icons.calendar_today_outlined), label: Text('${_text('To', 'வரை')} ${_date(to)}'))),
-            ],
-          ),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: filter,
-            decoration: InputDecoration(labelText: _text('Category', 'வகை'), border: const OutlineInputBorder()),
-            items: const ['All', 'Purchases', 'Orders', 'Damage', 'Stolen', 'Adjustments']
-                .map((value) => DropdownMenuItem(value: value, child: Text(value)))
-                .toList(),
-            onChanged: (value) => setState(() => filter = value ?? 'All'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  Row(children: [
+                    const Icon(Icons.filter_list),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_text('Filters', 'வடிகட்டிகள்'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                    TextButton(onPressed: () => setState(() {
+                      final now = DateTime.now();
+                      from = DateTime(now.year, now.month, 1);
+                      to = now;
+                      filter = 'All';
+                      search.clear();
+                    }), child: Text(_text('Reset', 'மீட்டமை'))),
+                    IconButton(tooltip: 'Toggle filters', onPressed: () => setState(() => filtersOpen = !filtersOpen), icon: Icon(filtersOpen ? Icons.expand_less : Icons.expand_more)),
+                  ]),
+                  if (filtersOpen) ...[
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      OutlinedButton.icon(onPressed: () => _pickDate(true), icon: const Icon(Icons.calendar_today_outlined), label: Text('${_text('From', 'முதல்')} ${_date(from)}')),
+                      OutlinedButton.icon(onPressed: () => _pickDate(false), icon: const Icon(Icons.calendar_today_outlined), label: Text('${_text('To', 'வரை')} ${_date(to)}')),
+                    ]),
+                    const SizedBox(height: 10),
+                    TextField(controller: search, onChanged: (_) => setState(() {}), decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: _text('Search product', 'பொருள் தேடுக'), border: const OutlineInputBorder())),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 6, runSpacing: 4, children: [
+                      for (final value in ['All', 'Purchases', 'Orders', 'Loss', 'Damage', 'Stolen', 'Adjustments'])
+                        ChoiceChip(label: Text(switch (value) { 'Purchases' => _text('Buy', 'வரவு'), 'Orders' => _text('Sale', 'விற்பனை'), 'Loss' => _text('Loss', 'இழப்பு'), _ => value }), selected: filter == value, onSelected: (_) => setState(() => filter = value)),
+                    ]),
+                  ] else
+                    Text('${_date(from)} – ${_date(to)} · $filter${search.text.isEmpty ? '' : ' · ${search.text}'}'),
+                ],
+              ),
+            ),
           ),
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(_text('Summary', 'சுருக்கம்'), style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: _metric(_text('Purchase', 'கொள்முதல்'), _sum(entries, 'B'), const Color(0xFF8B80EF))),
+                Expanded(child: _metric(_text('Sales', 'விற்பனை'), _sum(entries, 'S'), Colors.green)),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: _metric(_text('Loss', 'இழப்பு'), _sum(entries, 'L'), Colors.deepOrange)),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_text('Transactions', 'பதிவுகள்')), Text('${entries.length}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))])),
+              ]),
+            ],
+          ))),
           const SizedBox(height: 14),
           Row(
             children: [
@@ -314,87 +369,23 @@ class _HistoryPageState extends State<HistoryPage> {
           if (!snapshot.hasData) const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
           if (snapshot.hasError) Card(child: ListTile(leading: const Icon(Icons.error_outline), title: Text(_text('Unable to load history.', 'வரலாற்றை ஏற்ற முடியவில்லை.')))),
           if (snapshot.hasData && entries.isEmpty) Card(child: ListTile(leading: const Icon(Icons.history_outlined), title: Text(_text('No matching history', 'பொருந்தும் வரலாறு இல்லை')), subtitle: Text(_text('Try a different date range or category.', 'வேறு தேதி வரம்பு அல்லது வகையை முயற்சிக்கவும்.')))),
-          ...byDate.entries.map((entry) => Column(children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 6),
-              child: Align(alignment: Alignment.centerLeft, child: Text(_shortDate(entry.key), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
-            ),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Table(
-                columnWidths: const {
-                  0: FlexColumnWidth(.42),
-                  1: FlexColumnWidth(2.15),
-                  2: FlexColumnWidth(.9),
-                  3: FlexColumnWidth(1.4),
-                  4: FlexColumnWidth(1.65),
-                },
-                border: TableBorder.all(color: Theme.of(context).dividerColor),
-                children: [
-                  TableRow(
-                    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest),
-                  children: [
-                      const _HistoryTableCell('B/S/L', header: true, right: true),
-                      _HistoryTableCell(_text('Product', 'பொருள்'), header: true),
-                      _HistoryTableCell(_text('Qty', 'அளவு'), header: true, right: true),
-                      _HistoryTableCell(_text('Price', 'விலை'), header: true, right: true),
-                      _HistoryTableCell(_text('Amount', 'தொகை'), header: true, right: true),
-                    ],
-                  ),
-                  ...entry.value.map((doc) {
-                    final data = doc.data();
-                    final quantity = _quantity(data);
-                    final price = _price(data);
-                    return TableRow(children: [
-                      _HistoryTableCell(_movementCode(data), right: true),
-                      _HistoryTableCell(_productName(data)),
-                      _HistoryTableCell('$quantity', right: true),
-                      _HistoryTableCell(price.toStringAsFixed(2), right: true),
-                      _HistoryTableCell((quantity * price).toStringAsFixed(2), right: true),
-                    ]);
-                  }),
+          ...byDate.entries.map((entry) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8), child: Wrap(
+                alignment: WrapAlignment.spaceBetween, spacing: 12, runSpacing: 4,
+                children: [Text(_date(entry.key), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)), Text('${entry.value.length} ${_text('records', 'பதிவுகள்')}')],
+              )),
+              Card(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
+                for (var i = 0; i < entry.value.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  _historyRow(entry.value[i].data(), i + 1),
                 ],
-              ),
-            ),
-          ])),
-          ...const <QueryDocumentSnapshot<Map<String, dynamic>>>[].map((doc) {
-            final data = doc.data();
-            final quantity = _quantity(data);
-            final price = _price(data);
-            final date = _when(data);
-            final note = '${data['note'] ?? ''}'.trim();
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                leading: CircleAvatar(backgroundColor: _color(data).withValues(alpha: .14), child: Icon(_icon(data), color: _color(data))),
-                title: Text('${_label(data)}: ${data['productName'] ?? 'Product'}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('${date == null ? '-' : _date(date)} · Qty $quantity${note.isEmpty ? '' : ' · $note'}'),
-                trailing: Text('Rs ${(quantity * price).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
-              ),
-            );
-          }),
+              ]))),
+            ],
+          )),
         ],
       );
     },
-  );
-}
-
-class _HistoryTableCell extends StatelessWidget {
-  const _HistoryTableCell(this.value, {this.header = false, this.right = false});
-
-  final String value;
-  final bool header;
-  final bool right;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-    child: Text(
-      value,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      textAlign: right ? TextAlign.right : TextAlign.left,
-      style: TextStyle(fontSize: header ? 12 : 13, fontWeight: header ? FontWeight.w700 : null),
-    ),
   );
 }
