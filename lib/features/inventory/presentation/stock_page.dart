@@ -200,7 +200,7 @@ class _StockState extends State<Stock> {
           const SizedBox(height: 12),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Filtered inventory value (Rs)'),
-            Text(inStockProducts.fold<double>(0, (sum, p) => sum + p.quantity * p.cost).toStringAsFixed(2), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            Text(inStockProducts.fold<double>(0, (totalValue, p) => totalValue + p.quantity * p.cost).toStringAsFixed(2), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Wrap(spacing: 16, runSpacing: 6, children: [
               Text('Products: ${inStockProducts.length}'),
