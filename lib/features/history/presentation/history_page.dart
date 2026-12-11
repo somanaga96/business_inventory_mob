@@ -240,7 +240,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   double _sum(List<QueryDocumentSnapshot<Map<String, dynamic>>> entries, String code) =>
-      entries.where((doc) => _movementCode(doc.data()) == code).fold<double>(0, (sum, doc) => sum + _quantity(doc.data()) * _price(doc.data()));
+      entries.where((doc) => _movementCode(doc.data()) == code).fold<double>(0, (total, doc) => total + _quantity(doc.data()) * _price(doc.data()));
 
   Widget _metric(String label, double value, Color color) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
