@@ -625,7 +625,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                     : '${docs.length} movement ${docs.length == 1 ? 'entry' : 'entries'}',
               ),
               trailing: Text(
-                '${sum.toStringAsFixed(2)}',
+                sum.toStringAsFixed(2),
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
@@ -680,7 +680,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text(dailyTotal.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(width: 6),
                     const Icon(Icons.unfold_more),
                   ],
