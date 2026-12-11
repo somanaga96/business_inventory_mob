@@ -19,6 +19,8 @@ class Stock extends StatefulWidget {
 
 class _StockState extends State<Stock> {
   String query = '';
+  String? category;
+  String stockStatus = 'In stock';
 
   Future<void> _export(List<Product> products) async {
     final format = await showModalBottomSheet<String>(
@@ -119,6 +121,11 @@ class _StockState extends State<Stock> {
 
   @override
   Widget build(BuildContext context) {
+    final categories = widget.products.map((p) => p.category.trim()).where((c) => c.isNotEmpty).toSet().toList()..sort();
+    final selectedCategory = categories.contains(category) ? category : null;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    Color stockColor(Product p) => p.quantity <= 0 ? scheme.error : p.low ? (dark ? Colors.orange.shade200 : Colors.orange.shade900) : (dark ? Colors.green.shade200 : Colors.green.shade900);
     final normalizedQuery = query.trim().toLowerCase();
     final inStockProducts = widget.products.where((product) {
       final searchableText = [
@@ -128,7 +135,14 @@ class _StockState extends State<Stock> {
         product.marathiName,
         product.category,
       ].whereType<String>().join(' ').toLowerCase();
-      return product.quantity > 0 && searchableText.contains(normalizedQuery);
+      if (selectedCategory != null && product.category.trim() != selectedCategory) return false;
+      final matchesStock = switch (stockStatus) {
+        'In stock' => product.quantity > 0,
+        'Low stock' => product.quantity > 0 && product.low,
+        'Out of stock' => product.quantity <= 0,
+        _ => true,
+      };
+      return matchesStock && searchableText.contains(normalizedQuery);
     }).toList();
     int priority(Product product) {
       if (product.name.trim().toLowerCase() == 'egg') return 0;
@@ -165,6 +179,37 @@ class _StockState extends State<Stock> {
           ),
         ),
         const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()),
+              child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+                isExpanded: true, value: selectedCategory, hint: const Text('All categories'),
+                items: [const DropdownMenuItem<String>(value: null, child: Text('All categories')), for (final c in categories) DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))],
+                onChanged: (value) => setState(() => category = value),
+              )),
+            )),
+            const SizedBox(width: 8),
+            Expanded(child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'Stock status', border: OutlineInputBorder()),
+              child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+                isExpanded: true, value: stockStatus,
+                items: [for (final status in ['All stock', 'In stock', 'Low stock', 'Out of stock']) DropdownMenuItem(value: status, child: Text(status, overflow: TextOverflow.ellipsis))],
+                onChanged: (value) { if (value != null) setState(() => stockStatus = value); },
+              )),
+            )),
+          ]),
+          const SizedBox(height: 12),
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Filtered inventory value (Rs)'),
+            Text(inStockProducts.fold<double>(0, (sum, p) => sum + p.quantity * p.cost).toStringAsFixed(2), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 16, runSpacing: 6, children: [
+              Text('Products: ${inStockProducts.length}'),
+              Text('In stock: ${inStockProducts.where((p) => p.quantity > 0).length}'),
+              Text('Alerts: ${inStockProducts.where((p) => p.low).length}'),
+            ]),
+          ]))),
+          const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: inStockProducts.isEmpty ? null : () => _export(inStockProducts),
           icon: const Icon(Icons.download_outlined),
@@ -176,17 +221,14 @@ class _StockState extends State<Stock> {
             child: ListTile(
               leading: const Icon(Icons.inventory_2_outlined),
               title: Text(
-                normalizedQuery.isEmpty
-                    ? 'No products in inventory'
-                    : 'No matching products',
+                'No matching products',
               ),
               subtitle: Text(
-                normalizedQuery.isEmpty
-                    ? 'Products with zero stock are hidden here.'
-                    : 'Try another product name, number, or category.',
+                'Try changing the search or filters.',
               ),
             ),
           ),
+        if (inStockProducts.isNotEmpty) const Padding(padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: Row(children: [Expanded(child: Text('Product / Avg. cost')), Text('Stock / Value (Rs)')])),
         ...inStockProducts.map(
           (p) => Card(
             elevation: 0,
@@ -227,7 +269,7 @@ class _StockState extends State<Stock> {
                           ),
                         ),
                         Text(
-                          '${p.quantity} x Rs ${p.cost.toStringAsFixed(2)} avg. cost',
+                          'Avg. cost: ${p.cost.toStringAsFixed(2)}',
                           style: const TextStyle(color: Color(0xFF71809A)),
                         ),
                         if (p.unitsPerTray != null)
@@ -241,27 +283,14 @@ class _StockState extends State<Stock> {
                       ],
                     ),
                   ),
-                  Column(
+                  const SizedBox(width: 8),
+                  Flexible(child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
-                        'Rs ${(p.quantity * p.cost).toStringAsFixed(2)}',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        'total stock value',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: p.low
-                              ? const Color(0xFFC17700)
-                              : const Color(0xFF71809A),
-                        ),
-                      ),
+                      Text('${p.quantity} units', textAlign: TextAlign.end, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: stockColor(p))),
+                      Text((p.quantity * p.cost).toStringAsFixed(2), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600)),
                     ],
-                  ),
+                  )),
                 ],
               ),
             ),
