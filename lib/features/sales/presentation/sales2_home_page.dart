@@ -40,11 +40,17 @@ class Sales2HomePage extends StatefulWidget {
 class _Sales2HomePageState extends State<Sales2HomePage> {
   var tab = 0;
   String query = '';
+  String? category;
+  String stockStatus = 'In stock';
 
   @override
   Widget build(BuildContext context) {
+    final categories = widget.products.map((p) => p.category.trim()).where((c) => c.isNotEmpty).toSet().toList()..sort();
+    final selectedCategory = categories.contains(category) ? category : null;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    Color stockColor(Product p) => p.quantity <= 0 ? scheme.error : p.low ? (dark ? Colors.orange.shade200 : Colors.orange.shade900) : (dark ? Colors.green.shade200 : Colors.green.shade900);
     final visibleProducts = widget.products.where((product) {
-      if (product.quantity <= 0) return false;
       final search = [
         product.productNumber?.toString(),
         product.name,
@@ -52,7 +58,14 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
         product.marathiName,
         product.category,
       ].whereType<String>().join(' ').toLowerCase();
-      return search.contains(query.trim().toLowerCase());
+      if (selectedCategory != null && product.category.trim() != selectedCategory) return false;
+      final matchesStock = switch (stockStatus) {
+        'In stock' => product.quantity > 0,
+        'Low stock' => product.quantity > 0 && product.low,
+        'Out of stock' => product.quantity <= 0,
+        _ => true,
+      };
+      return matchesStock && search.contains(query.trim().toLowerCase());
     }).toList();
     int priority(Product product) {
       if (product.name.trim().toLowerCase() == 'egg') return 0;
@@ -97,6 +110,26 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
             ),
           ),
           const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()),
+              child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+                isExpanded: true, value: selectedCategory, hint: const Text('All categories'),
+                items: [const DropdownMenuItem<String>(value: null, child: Text('All categories')), for (final c in categories) DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))],
+                onChanged: (value) => setState(() => category = value),
+              )),
+            )),
+            const SizedBox(width: 8),
+            Expanded(child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'Stock status', border: OutlineInputBorder()),
+              child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+                isExpanded: true, value: stockStatus,
+                items: [for (final status in ['All stock', 'In stock', 'Low stock', 'Out of stock']) DropdownMenuItem(value: status, child: Text(status, overflow: TextOverflow.ellipsis))],
+                onChanged: (value) { if (value != null) setState(() => stockStatus = value); },
+              )),
+            )),
+          ]),
+          const SizedBox(height: 12),
           if (visibleProducts.isEmpty)
             const Card(child: ListTile(title: Text('No matching products'))),
           ...visibleProducts.map(
@@ -115,7 +148,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
                         ),
                       )
                     : const Icon(Icons.inventory_2_outlined),
-                title: Text(product.nameFor(widget.language)),
+                title: Text(product.nameFor(widget.language), style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text([
                   product.category,
                   if (product.unitsPerTray != null) product.trayLabelFor(product.quantity)!,
@@ -126,9 +159,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
                       : 'Out of stock',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: product.quantity > 0
-                        ? const Color(0xFF168B57)
-                        : Colors.red,
+                    color: stockColor(product),
                   ),
                 ),
               ),
