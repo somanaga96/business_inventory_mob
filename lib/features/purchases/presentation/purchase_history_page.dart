@@ -785,33 +785,26 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             ),
           ...byDate.entries.map((entry) {
             final dailyTotal = entry.value.fold<double>(0, (sum, doc) => sum + _total(doc.data()));
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 4,
-                          alignment: WrapAlignment.spaceBetween,
-                          children: [
-                            Text(_date(entry.key), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                            Text('Rs ${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                          ],
-                        ),
-                        Text('${entry.value.length} ${_text('transactions', 'பதிவுகள்')}'),
-                      ],
-                    ),
-                  ),
+            return Card(
+              clipBehavior: Clip.antiAlias,
+              child: ExpansionTile(
+                key: PageStorageKey('purchase-history-${entry.key.toIso8601String()}'),
+                initiallyExpanded: false,
+                title: Text(_date(entry.key), style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text('${entry.value.length} ${_text('transactions', 'பதிவுகள்')}'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Rs ${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.unfold_more),
+                  ],
                 ),
-                for (var index = 0; index < entry.value.length; index++)
-                  _movementRow(entry.value[index], index + 1),
-                const SizedBox(height: 12),
-              ],
+                children: [
+                  for (var index = 0; index < entry.value.length; index++)
+                    _movementRow(entry.value[index], index + 1),
+                ],
+              ),
             );
           }),
         ],
