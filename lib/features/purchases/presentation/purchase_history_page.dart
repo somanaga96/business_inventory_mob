@@ -560,86 +560,83 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     );
   }
 
+  Widget _tableColumns(List<Widget> cells) => Row(
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      for (var i = 0; i < cells.length; i++)
+        Expanded(flex: const [1, 4, 3, 2, 4][i], child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: cells[i],
+        )),
+    ],
+  );
+
+  Widget _tableHeader() {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      color: scheme.primaryContainer,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      child: DefaultTextStyle(
+        style: TextStyle(color: scheme.onPrimaryContainer, fontSize: 12, fontWeight: FontWeight.bold),
+        child: _tableColumns([
+          const Text('#'),
+          Text(_text('Product', 'பொருள்')),
+          Text(_text('Qty × Price', 'அளவு × விலை')),
+          Text(_text('Type', 'வகை')),
+          Text(_text('Amount', 'தொகை'), textAlign: TextAlign.end),
+        ]),
+      ),
+    );
+  }
+
   Widget _movementRow(QueryDocumentSnapshot<Map<String, dynamic>> doc, int index) {
     final data = doc.data();
     final open = expandedId == doc.id;
     final scheme = Theme.of(context).colorScheme;
     final purchase = _isPurchase(data);
-    final label = _isExpense(data) ? _text('Expense', 'செலவு') : _movementLabel(data);
-    final color = purchase ? Colors.green : Colors.deepOrange;
-    return Card(
+    final expense = _isExpense(data);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = purchase
+        ? (dark ? Colors.green.shade200 : Colors.green.shade900)
+        : (dark ? Colors.orange.shade200 : Colors.deepOrange.shade900);
+    final label = expense ? _text('Expense', 'செலவு') : purchase ? _text('Buy', 'வரவு') : _text('Loss', 'இழப்பு');
+    return Column(
       key: ValueKey(doc.id),
-      clipBehavior: Clip.antiAlias,
-      margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-      child: GestureDetector(
-        onHorizontalDragEnd: (details) {
-          final velocity = details.primaryVelocity ?? 0;
-          if (velocity < -30) {
-            setState(() => expandedId = doc.id);
-          } else if (velocity > 30 && open) {
-            setState(() => expandedId = null);
-          }
-        },
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: InkWell(
-                onTap: () => setState(() => expandedId = open ? null : doc.id),
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-                        decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(6)),
-                        child: Text('$index', style: TextStyle(color: scheme.onSecondaryContainer, fontWeight: FontWeight.bold)),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(_productName(data), style: const TextStyle(fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 4),
-                            Text('${_qty(data)} × Rs ${_price(data).toStringAsFixed(2)}'),
-                            Text(label, style: TextStyle(color: color, fontSize: 12)),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: Text('Rs ${_total(data).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+      children: [
+        GestureDetector(
+          onHorizontalDragEnd: (details) {
+            final velocity = details.primaryVelocity ?? 0;
+            if (velocity < -30) {
+              setState(() => expandedId = doc.id);
+            } else if (velocity > 30 && open) {
+              setState(() => expandedId = null);
+            }
+          },
+          child: InkWell(
+            onTap: () => setState(() => expandedId = open ? null : doc.id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+              child: _tableColumns([
+                Text('$index', style: const TextStyle(fontSize: 12)),
+                Text(_productName(data), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                Text('${_qty(data)} × ${_price(data).toStringAsFixed(2)}', style: const TextStyle(fontSize: 12)),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                  decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(8)),
+                  child: Text(label, textAlign: TextAlign.center, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
                 ),
-              ),
+                Text('Rs ${_total(data).toStringAsFixed(2)}', textAlign: TextAlign.end, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+              ]),
             ),
-            if (open) ...[
-              IconButton(
-                tooltip: 'Edit',
-                color: scheme.primary,
-                onPressed: () {
-                  setState(() => expandedId = null);
-                  _editMovement(doc);
-                },
-                icon: const Icon(Icons.edit_outlined),
-              ),
-              IconButton(
-                tooltip: 'Delete',
-                color: scheme.error,
-                onPressed: () {
-                  setState(() => expandedId = null);
-                  _deleteMovement(doc);
-                },
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ],
-          ],
+          ),
         ),
-      ),
+        if (open)
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
+            TextButton.icon(style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: () { setState(() => expandedId = null); _deleteMovement(doc); }, icon: const Icon(Icons.delete_outline), label: Text(_text('Delete', 'நீக்கு'))),
+          ]),
+        const Divider(height: 1),
+      ],
     );
   }
 
@@ -801,6 +798,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                   ],
                 ),
                 children: [
+                  _tableHeader(),
                   for (var index = 0; index < entry.value.length; index++)
                     _movementRow(entry.value[index], index + 1),
                 ],
