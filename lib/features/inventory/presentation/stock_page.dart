@@ -138,7 +138,6 @@ class _StockState extends State<Stock> {
       if (selectedCategory != null && product.category.trim() != selectedCategory) return false;
       final matchesStock = switch (stockStatus) {
         'In stock' => product.quantity > 0,
-        'Low stock' => product.quantity > 0 && product.low,
         'Out of stock' => product.quantity <= 0,
         _ => true,
       };
@@ -193,7 +192,7 @@ class _StockState extends State<Stock> {
               decoration: const InputDecoration(labelText: 'Stock status', border: OutlineInputBorder()),
               child: DropdownButtonHideUnderline(child: DropdownButton<String>(
                 isExpanded: true, value: stockStatus,
-                items: [for (final status in ['All stock', 'In stock', 'Low stock', 'Out of stock']) DropdownMenuItem(value: status, child: Text(status, overflow: TextOverflow.ellipsis))],
+                items: [for (final status in ['All stock', 'In stock', 'Out of stock']) DropdownMenuItem(value: status, child: Text(status, overflow: TextOverflow.ellipsis))],
                 onChanged: (value) { if (value != null) setState(() => stockStatus = value); },
               )),
             )),
