@@ -369,20 +369,30 @@ class _HistoryPageState extends State<HistoryPage> {
           if (!snapshot.hasData) const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
           if (snapshot.hasError) Card(child: ListTile(leading: const Icon(Icons.error_outline), title: Text(_text('Unable to load history.', 'வரலாற்றை ஏற்ற முடியவில்லை.')))),
           if (snapshot.hasData && entries.isEmpty) Card(child: ListTile(leading: const Icon(Icons.history_outlined), title: Text(_text('No matching history', 'பொருந்தும் வரலாறு இல்லை')), subtitle: Text(_text('Try a different date range or category.', 'வேறு தேதி வரம்பு அல்லது வகையை முயற்சிக்கவும்.')))),
-          ...byDate.entries.map((entry) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8), child: Wrap(
-                alignment: WrapAlignment.spaceBetween, spacing: 12, runSpacing: 4,
-                children: [Text(_date(entry.key), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)), Text('${entry.value.length} ${_text('records', 'பதிவுகள்')}')],
-              )),
-              Card(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
-                for (var i = 0; i < entry.value.length; i++) ...[
-                  if (i > 0) const Divider(height: 1),
-                  _historyRow(entry.value[i].data(), i + 1),
-                ],
-              ]))),
-            ],
+          ...byDate.entries.map((entry) => Card(
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              key: PageStorageKey('transaction-history-${entry.key.toIso8601String()}'),
+              initiallyExpanded: false,
+              title: Text(_date(entry.key), style: const TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('${entry.value.length} ${_text('records', 'பதிவுகள்')}'),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Wrap(spacing: 12, runSpacing: 6, children: [
+                    Text('${_text('Buy', 'வரவு')}: Rs ${_sum(entry.value, 'B').toStringAsFixed(2)}'),
+                    Text('${_text('Sale', 'விற்பனை')}: Rs ${_sum(entry.value, 'S').toStringAsFixed(2)}'),
+                    Text('${_text('Loss', 'இழப்பு')}: Rs ${_sum(entry.value, 'L').toStringAsFixed(2)}'),
+                  ]),
+                ),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
+                  for (var i = 0; i < entry.value.length; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    _historyRow(entry.value[i].data(), i + 1),
+                  ],
+                ])),
+              ],
+            ),
           )),
         ],
       );
