@@ -244,7 +244,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Widget _metric(String label, double value, Color color) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
-    children: [Text(label), Text('${value.toStringAsFixed(2)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color))],
+    children: [Text(label), Text(value.toStringAsFixed(2), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color))],
   );
 
   Widget _historyRow(Map<String, dynamic> data, int index) {
