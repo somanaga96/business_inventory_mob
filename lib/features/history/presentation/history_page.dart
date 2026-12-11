@@ -244,32 +244,36 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Widget _metric(String label, double value, Color color) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
-    children: [Text(label), Text('Rs ${value.toStringAsFixed(2)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color))],
+    children: [Text(label), Text('${value.toStringAsFixed(2)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color))],
   );
 
   Widget _historyRow(Map<String, dynamic> data, int index) {
-    final code = _movementCode(data);
-    final color = code == 'S' ? Colors.green : code == 'L' ? Colors.deepOrange : Theme.of(context).colorScheme.primary;
+    final code = _type(data) == 'expense' ? 'E' : _movementCode(data);
     final qty = _quantity(data);
     final price = _price(data);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('$index', style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(width: 6),
-        Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: color.withValues(alpha: .14), borderRadius: BorderRadius.circular(6)), child: Text(code, style: TextStyle(color: color, fontWeight: FontWeight.bold))),
+    final total = qty * price;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final base = code == 'B' ? Colors.green : code == 'S' ? Colors.blue : code == 'E' ? Colors.red : Colors.deepOrange;
+    final color = dark ? base.shade200 : base.shade900;
+    final content = Container(
+      margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(10), border: Border(left: BorderSide(color: color, width: 4))),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+      child: Row(children: [
+        Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: scheme.secondaryContainer, shape: BoxShape.circle), child: Text('$index', style: TextStyle(color: scheme.onSecondaryContainer, fontWeight: FontWeight.bold))),
         const SizedBox(width: 8),
-        Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(flex: 5, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(_productName(data), style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text('$qty × Rs ${price.toStringAsFixed(2)}', style: Theme.of(context).textTheme.bodySmall),
+          Text('$qty × ${price.toStringAsFixed(2)}', style: Theme.of(context).textTheme.bodySmall),
         ])),
         const SizedBox(width: 6),
-        Flexible(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text('Rs ${(qty * price).toStringAsFixed(2)}', textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold)),
-          Text(_label(data), textAlign: TextAlign.end, style: TextStyle(color: color, fontSize: 12)),
-        ])),
+        Tooltip(message: code == 'B' ? 'Buy' : code == 'S' ? 'Sale' : code == 'E' ? 'Expense' : 'Loss', child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(7)), child: Text(code, style: TextStyle(color: color, fontWeight: FontWeight.bold)))),
+        const SizedBox(width: 8),
+        Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: Text(total.toStringAsFixed(2), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800)))),
       ]),
     );
+    return content;
   }
 
   @override
@@ -380,14 +384,13 @@ class _HistoryPageState extends State<HistoryPage> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Wrap(spacing: 12, runSpacing: 6, children: [
-                    Text('${_text('Buy', 'வரவு')}: Rs ${_sum(entry.value, 'B').toStringAsFixed(2)}'),
-                    Text('${_text('Sale', 'விற்பனை')}: Rs ${_sum(entry.value, 'S').toStringAsFixed(2)}'),
-                    Text('${_text('Loss', 'இழப்பு')}: Rs ${_sum(entry.value, 'L').toStringAsFixed(2)}'),
+                    Text('${_text('Buy', 'வரவு')}: ${_sum(entry.value, 'B').toStringAsFixed(2)}'),
+                    Text('${_text('Sale', 'விற்பனை')}: ${_sum(entry.value, 'S').toStringAsFixed(2)}'),
+                    Text('${_text('Loss', 'இழப்பு')}: ${_sum(entry.value, 'L').toStringAsFixed(2)}'),
                   ]),
                 ),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
                   for (var i = 0; i < entry.value.length; i++) ...[
-                    if (i > 0) const Divider(height: 1),
                     _historyRow(entry.value[i].data(), i + 1),
                   ],
                 ])),
