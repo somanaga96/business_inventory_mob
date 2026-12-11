@@ -36,25 +36,6 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
 
   String _date(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-  String _shortDate(DateTime d) {
-    if (_isTamil) return _date(d);
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${d.day.toString().padLeft(2, '0')}_${months[d.month - 1]}';
-  }
-
   DateTime? _when(Map<String, dynamic> d) {
     final value = d['transactionDate'] ?? d['createdAt'];
     return value is Timestamp ? value.toDate() : null;
@@ -80,16 +61,6 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       '${d['type'] ?? d['recordType'] ?? ''}'.toLowerCase() == 'expense';
   bool _isPurchaseOrDamage(Map<String, dynamic> d) =>
       _isPurchase(d) || _isDamage(d) || _isExpense(d);
-
-  /// Compact movement labels used in the history table: Buy, Sell, and Loss.
-  String _movementCode(Map<String, dynamic> d) {
-    final type = '${d['type'] ?? d['recordType'] ?? ''}'.toLowerCase();
-    return switch (type) {
-      'purchase' || 'return' => 'B',
-      'sale' => 'S',
-      _ => 'L',
-    };
-  }
 
   String _movementLabel(Map<String, dynamic> d) => _isDamage(d)
       ? _text('Damage / loss', 'சேதம் / இழப்பு')
@@ -589,6 +560,89 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     );
   }
 
+  Widget _movementRow(QueryDocumentSnapshot<Map<String, dynamic>> doc, int index) {
+    final data = doc.data();
+    final open = expandedId == doc.id;
+    final scheme = Theme.of(context).colorScheme;
+    final purchase = _isPurchase(data);
+    final label = _isExpense(data) ? _text('Expense', 'செலவு') : _movementLabel(data);
+    final color = purchase ? Colors.green : Colors.deepOrange;
+    return Card(
+      key: ValueKey(doc.id),
+      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+      child: GestureDetector(
+        onHorizontalDragEnd: (details) {
+          final velocity = details.primaryVelocity ?? 0;
+          if (velocity < -30) {
+            setState(() => expandedId = doc.id);
+          } else if (velocity > 30 && open) {
+            setState(() => expandedId = null);
+          }
+        },
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: InkWell(
+                onTap: () => setState(() => expandedId = open ? null : doc.id),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                        decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(6)),
+                        child: Text('$index', style: TextStyle(color: scheme.onSecondaryContainer, fontWeight: FontWeight.bold)),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(_productName(data), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 4),
+                            Text('${_qty(data)} × Rs ${_price(data).toStringAsFixed(2)}'),
+                            Text(label, style: TextStyle(color: color, fontSize: 12)),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Text('Rs ${_total(data).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (open) ...[
+              IconButton(
+                tooltip: 'Edit',
+                color: scheme.primary,
+                onPressed: () {
+                  setState(() => expandedId = null);
+                  _editMovement(doc);
+                },
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              IconButton(
+                tooltip: 'Delete',
+                color: scheme.error,
+                onPressed: () {
+                  setState(() => expandedId = null);
+                  _deleteMovement(doc);
+                },
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(
     BuildContext context,
@@ -729,192 +783,35 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 ),
               ),
             ),
-          ...byDate.entries.map(
-            (entry) => Column(
+          ...byDate.entries.map((entry) {
+            final dailyTotal = entry.value.fold<double>(0, (sum, doc) => sum + _total(doc.data()));
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 12, bottom: 6),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      _shortDate(entry.key),
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
                 Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Table(
-                    columnWidths: const {
-                      0: FlexColumnWidth(.42),
-                      1: FlexColumnWidth(2.15),
-                      2: FlexColumnWidth(.9),
-                      3: FlexColumnWidth(1.4),
-                      4: FlexColumnWidth(1.65),
-                    },
-                    border: TableBorder.all(
-                      color: Theme.of(context).dividerColor,
-                    ),
-                    children: [
-                      TableRow(
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest,
-                        ),
-                        children: [
-                          const _PurchaseTableCell(
-                            'B/S/L',
-                            header: true,
-                            right: true,
-                          ),
-                          _PurchaseTableCell(
-                            _text('Product', 'பொருள்'),
-                            header: true,
-                          ),
-                          _PurchaseTableCell(
-                            _text('Qty', 'அளவு'),
-                            header: true,
-                            right: true,
-                          ),
-                          _PurchaseTableCell(
-                            _text('Price', 'விலை'),
-                            header: true,
-                            right: true,
-                          ),
-                          _PurchaseTableCell(
-                            _text('Amount', 'தொகை'),
-                            header: true,
-                            right: true,
-                          ),
-                        ],
-                      ),
-                      ...entry.value.map((doc) {
-                        final data = doc.data();
-                        return TableRow(
-                          children: [
-                            _PurchaseTableCell(
-                              _movementCode(data),
-                              right: true,
-                            ),
-                            _PurchaseTableCell(_productName(data)),
-                            _PurchaseTableCell('${_qty(data)}', right: true),
-                            _PurchaseTableCell(
-                              _price(data).toStringAsFixed(2),
-                              right: true,
-                            ),
-                            _PurchaseTableCell(
-                              _total(data).toStringAsFixed(2),
-                              right: true,
-                            ),
-                          ],
-                        );
-                      }),
-                    ],
-                  ),
-                ),
-                ...entry.value.map(
-                  (doc) => Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Row(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            _productName(doc.data()),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            Text(_date(entry.key), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                            Text('Rs ${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                          ],
                         ),
-                        TextButton.icon(
-                          onPressed: () => _editMovement(doc),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: const Text('Edit'),
-                        ),
-                        TextButton.icon(
-                          onPressed: () => _deleteMovement(doc),
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          style: TextButton.styleFrom(
-                            foregroundColor: Colors.red,
-                          ),
-                          label: const Text('Delete'),
-                        ),
+                        Text('${entry.value.length} ${_text('transactions', 'பதிவுகள்')}'),
                       ],
                     ),
                   ),
                 ),
+                for (var index = 0; index < entry.value.length; index++)
+                  _movementRow(entry.value[index], index + 1),
+                const SizedBox(height: 12),
               ],
-            ),
-          ),
-          ...const <QueryDocumentSnapshot<Map<String, dynamic>>>[].map((doc) {
-            final d = doc.data();
-            final expanded = expandedId == doc.id;
-            final note = '${d['note'] ?? ''}'.trim();
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: Column(
-                children: [
-                  ListTile(
-                    onTap: () =>
-                        setState(() => expandedId = expanded ? null : doc.id),
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFDCF8E9),
-                      child: Icon(Icons.south_west, color: Color(0xFF168B57)),
-                    ),
-                    title: Text(
-                      '${d['productName'] ?? 'Product'}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${_date(_when(d) ?? DateTime.now())} • ${_time(d)}',
-                    ),
-                    trailing: Text(
-                      'Rs ${_total(d).toStringAsFixed(2)}',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  if (expanded)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Divider(),
-                          Text('Type: ${_movementLabel(d)}'),
-                          Text('Quantity: ${_qty(d)}'),
-                          Text(
-                            '${_isDamage(d) ? 'Loss value' : 'Buy price'}: Rs ${_price(d).toStringAsFixed(2)}',
-                          ),
-                          Text(
-                            'Total: Rs ${_total(d).toStringAsFixed(2)}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          if ('${d['party'] ?? ''}'.trim().isNotEmpty)
-                            Text('Supplier: ${d['party']}'),
-                          if ('${d['city'] ?? ''}'.trim().isNotEmpty)
-                            Text('City / Village: ${d['city']}'),
-                          if (note.isNotEmpty) Text('Note: $note'),
-                          if (d['inventoryAfter'] != null)
-                            Text(
-                              'Stock after ${_isDamage(d) ? 'damage' : 'purchase'}: ${d['inventoryAfter']}',
-                            ),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              onPressed: () => _printOne(d),
-                              icon: const Icon(Icons.print_outlined),
-                              label: Text(
-                                'Print ${_movementLabel(d).toLowerCase()}',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
             );
           }),
         ],
@@ -923,29 +820,3 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   );
 }
 
-class _PurchaseTableCell extends StatelessWidget {
-  const _PurchaseTableCell(
-    this.value, {
-    this.header = false,
-    this.right = false,
-  });
-
-  final String value;
-  final bool header;
-  final bool right;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-    child: Text(
-      value,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      textAlign: right ? TextAlign.right : TextAlign.left,
-      style: TextStyle(
-        fontSize: header ? 12 : 13,
-        fontWeight: header ? FontWeight.w700 : null,
-      ),
-    ),
-  );
-}
