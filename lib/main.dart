@@ -24,6 +24,7 @@ import 'features/inventory/presentation/stock_page.dart';
 import 'features/inventory/presentation/inventory_history_page.dart';
 import 'features/products/presentation/products_page.dart';
 import 'features/reports/presentation/business_summary_page.dart';
+import 'features/reports/presentation/business_intelligence_page.dart';
 import 'features/reports/presentation/product_report_page.dart';
 import 'features/sales/presentation/sales2_home_page.dart';
 import 'features/purchases/presentation/purchase_history_page.dart';
@@ -464,6 +465,7 @@ class _InventoryHomeState extends State<InventoryHome> {
         ),
         DebtPage(controller: controller),
         DebtPage(controller: controller, showHistory: true),
+        BusinessIntelligencePage(controller: controller, products: products, language: productLanguage),
       ];
       return Scaffold(
         appBar: AppBar(
@@ -607,6 +609,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                   'Inventory history',
                   'Credit & debt',
                   'Credit history',
+                  'Business Intelligence',
                 ].asMap().entries.map(
                   (entry) => ListTile(
                     selected: tab == entry.key,
@@ -628,6 +631,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                         Icons.inventory_2_outlined,
                         Icons.account_balance_wallet_outlined,
                         Icons.history_toggle_off_outlined,
+                        Icons.analytics_outlined,
                       ][entry.key],
                       color: tab == entry.key ? primary : null,
                     ),
@@ -658,7 +662,8 @@ class _InventoryHomeState extends State<InventoryHome> {
                 tab == 11 ||
                 tab == 12 ||
                 tab == 13 ||
-                tab == 14
+                tab == 14 ||
+                tab == 15
             ? null
             : SizedBox(
                 width: billButtonWidth,
