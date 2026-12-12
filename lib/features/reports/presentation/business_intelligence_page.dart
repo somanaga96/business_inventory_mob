@@ -47,6 +47,8 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
   String? city, customer, category, product;
   int targetDays = 7;
   String visual = 'Cards';
+  String search = '', sort = 'Default';
+  int page = 0, pageSize = 25, chartLimit = 10;
   String money(double value) => 'Rs ${value.toStringAsFixed(2)}';
   String dateLabel(DateTime value) => '${value.day}/${value.month}/${value.year}';
   DateTime day(DateTime value) => DateTime(value.year, value.month, value.day);
@@ -225,9 +227,9 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
       final days = day(to).difference(effectiveFrom).inDays + 1;
       final observedDays = days > 0 ? days : 1;
       final rows = <List<String>>[['Name', 'Details', 'Value']];
-      final tiles = <Widget>[];
+      final metrics = <double?>[];
+      final orderCounts = <int>[];
       final actions = <VoidCallback>[];
-      final chartValues = <String, double>{};
       final daily = <DateTime, double>{};
       final matching = <Map<String, dynamic>>[];
       final allMatching = <Map<String, dynamic>>[];
@@ -254,13 +256,12 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
       }
       List<Map<String, dynamic>> byCustomer(String id, {bool history = false}) => (history ? allMatching : matching).where((d) => key(field(d, 'type')) == 'sale' && '${key(field(d, 'party'))} | ${key(field(d, 'city'))}' == id).toList();
       List<Map<String, dynamic>> byProduct(String id) => matching.where((d) => d['_pid'] == id).toList();
-      void line(String title, String details, String value, {List<Map<String, dynamic>>? data, double? metric}) {
-        final action = () => open(title, data ?? matching);
+      void line(String title, String details, String value, {List<Map<String, dynamic>> Function()? data, double? metric, int orders = 0}) {
+        void action() => open(title, data?.call() ?? matching);
         actions.add(action);
-        if (metric != null) chartValues[title] = metric;
-        else { final parsed = double.tryParse(value.replaceFirst('Rs ', '')); if (parsed != null) chartValues[title] = parsed; }
         rows.add([title, details, value]);
-        tiles.add(Card(child: ListTile(onTap: action, title: Text(title), subtitle: Text(details), trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text(value, style: const TextStyle(fontWeight: FontWeight.w700)), const Icon(Icons.chevron_right)]))));
+        metrics.add(metric ?? double.tryParse(value.replaceFirst('Rs ', '')));
+        orderCounts.add(orders);
       }
       List<MapEntry<String, _Insight>> ranked(Map<String, _Insight> values) => values.entries.toList()..sort((a, b) => b.value.revenue.compareTo(a.value.revenue));
       switch (section) {
@@ -269,7 +270,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
             final v = entry.value;
             final dates = v.dates.toList()..sort();
             final top = v.products.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-            line(customerNames[entry.key] ?? entry.key, '${v.orders.length} orders · Avg ${money(v.revenue / v.orders.length)}\nLast: ${dateLabel(dates.last)} · Credit ${money(v.due)}\nTop products: ${top.take(3).map((e) => names[e.key] ?? e.key).join(', ')}', money(v.revenue), data: byCustomer(entry.key));
+            line(customerNames[entry.key] ?? entry.key, '${v.orders.length} orders · Avg ${money(v.revenue / v.orders.length)}\nLast: ${dateLabel(dates.last)} · Credit ${money(v.due)}\nTop products: ${top.take(3).map((e) => names[e.key] ?? e.key).join(', ')}', money(v.revenue), data: () => byCustomer(entry.key), orders: v.orders.length);
           }
           break;
         case 'Follow-up':
@@ -284,13 +285,13 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
           }
           follow.sort((a, b) => b.overdue.compareTo(a.overdue));
           for (final item in follow) {
-            line(customerNames[item.id] ?? item.id, 'Typical interval: ${item.gap} days · Last order ${item.elapsed} days ago\nBased on ${item.visits} distinct order days', '${item.overdue}d overdue', data: byCustomer(item.id, history: true), metric: item.overdue.toDouble());
+            line(customerNames[item.id] ?? item.id, 'Typical interval: ${item.gap} days · Last order ${item.elapsed} days ago\nBased on ${item.visits} distinct order days', '${item.overdue}d overdue', data: () => byCustomer(item.id, history: true), metric: item.overdue.toDouble());
           }
           break;
         case 'Cities':
           for (final entry in ranked(cityStats)) {
             final v = entry.value;
-            line(entry.key, '${v.customers.length} customers · ${v.orders.length} orders\nAverage order ${money(v.revenue / v.orders.length)}', money(v.revenue), data: matching.where((d) => key(field(d, 'type')) == 'sale' && (key(field(d, 'city')).isEmpty ? 'Unknown city' : key(field(d, 'city'))) == entry.key).toList());
+            line(entry.key, '${v.customers.length} customers · ${v.orders.length} orders\nAverage order ${money(v.revenue / v.orders.length)}', money(v.revenue), data: () => matching.where((d) => key(field(d, 'type')) == 'sale' && (key(field(d, 'city')).isEmpty ? 'Unknown city' : key(field(d, 'city'))) == entry.key).toList(), orders: v.orders.length);
           }
           break;
         case 'Products':
@@ -303,9 +304,9 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
             final cover = rate > 0 ? (p.quantity > 0 ? p.quantity : 0) / rate : null;
             final needed = (rate * targetDays - p.quantity).ceil().clamp(0, 1000000000);
             if (section == 'Products') {
-              line(p.nameFor(widget.language), '${v.units} sold · Current stock ${p.quantity}\n${rate.toStringAsFixed(2)} units/day · Purchases ${money(v.purchases)}', money(v.revenue), data: byProduct(p.id));
+              line(p.nameFor(widget.language), '${v.units} sold · Current stock ${p.quantity}\n${rate.toStringAsFixed(2)} units/day · Purchases ${money(v.purchases)}', money(v.revenue), data: () => byProduct(p.id));
             } else {
-              line(p.nameFor(widget.language), 'Current stock ${p.quantity} · ${rate.toStringAsFixed(2)} units/day\n${cover == null ? 'No observed demand' : '${cover.toStringAsFixed(1)} days of stock'}', rate > 0 ? 'Buy $needed' : 'Review', data: byProduct(p.id), metric: needed.toDouble());
+              line(p.nameFor(widget.language), 'Current stock ${p.quantity} · ${rate.toStringAsFixed(2)} units/day\n${cover == null ? 'No observed demand' : '${cover.toStringAsFixed(1)} days of stock'}', rate > 0 ? 'Buy $needed' : 'Review', data: () => byProduct(p.id), metric: needed.toDouble());
             }
           }
           break;
@@ -320,13 +321,13 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
             final v = entry.value;
             if (v.orders.isEmpty) continue;
             final margin = v.revenue > 0 ? (v.revenue - v.cost) / v.revenue * 100 : 0.0;
-            line(names[entry.key] ?? entry.key, 'Sales ${money(v.revenue)} · ${v.unknownCost == 0 ? 'Margin ${margin.toStringAsFixed(1)}%' : 'Missing cost'}', v.unknownCost == 0 ? money(v.revenue - v.cost) : 'Incomplete', data: byProduct(entry.key));
+            line(names[entry.key] ?? entry.key, 'Sales ${money(v.revenue)} · ${v.unknownCost == 0 ? 'Margin ${margin.toStringAsFixed(1)}%' : 'Missing cost'}', v.unknownCost == 0 ? money(v.revenue - v.cost) : 'Incomplete', data: () => byProduct(entry.key));
           }
           break;
         case 'Cash & credit':
           line('Sales revenue', 'Selected order dates', money(overall.revenue));
-          line('Current credit on selected sales', 'Latest outstanding balance, not historical balance', money(overall.due), data: matching.where((d) => key(field(d, 'type')) == 'sale' && saleDue(d) > 0).toList());
-          line('Overall outstanding credit', 'All order dates, matching filters', money(allDue), data: allMatching.where((d) => key(field(d, 'type')) == 'sale' && saleDue(d) > 0).toList());
+          line('Current credit on selected sales', 'Latest outstanding balance, not historical balance', money(overall.due), data: () => matching.where((d) => key(field(d, 'type')) == 'sale' && saleDue(d) > 0).toList());
+          line('Overall outstanding credit', 'All order dates, matching filters', money(allDue), data: () => allMatching.where((d) => key(field(d, 'type')) == 'sale' && saleDue(d) > 0).toList());
           line('Collections in period', 'Initial payments and dated repayments', money(collected));
           line('Old credit collected', 'Orders before selected period', money(oldCollected));
           if (city == null && customer == null && product == null && category == null) {
@@ -336,6 +337,19 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
           }
           break;
       }
+      final indices = List<int>.generate(rows.length - 1, (i) => i).where((i) => rows[i + 1].join(' ').toLowerCase().contains(search.toLowerCase().trim())).toList();
+      if (sort != 'Default') indices.sort((a, b) {
+        if (sort == 'Name A-Z') return rows[a + 1][0].compareTo(rows[b + 1][0]);
+        if (sort == 'Most orders') return orderCounts[b].compareTo(orderCounts[a]);
+        final av = metrics[a], bv = metrics[b];
+        if (av == null) return bv == null ? 0 : 1;
+        if (bv == null) return -1;
+        return sort == 'Lowest value' ? av.compareTo(bv) : bv.compareTo(av);
+      });
+      final pageCount = math.max(1, (indices.length / pageSize).ceil());
+      final currentPage = page.clamp(0, pageCount - 1).toInt();
+      final visible = indices.skip(currentPage * pageSize).take(pageSize).toList();
+      final filteredChart = <String, double>{for (final i in indices) if (metrics[i] != null) rows[i + 1][0]: metrics[i]!};
       return ResponsivePage(children: [
         const Text('Business Intelligence', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
@@ -360,7 +374,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
           ]),
         ]))),
         const SizedBox(height: 8),
-        Wrap(spacing: 6, runSpacing: 4, children: [for (final option in ['Customers', 'Follow-up', 'Cities', 'Products', 'Purchase planning', 'Profit', 'Cash & credit']) ChoiceChip(label: Text(option), selected: section == option, onSelected: (_) => setState(() => section = option))]),
+        Wrap(spacing: 6, runSpacing: 4, children: [for (final option in ['Customers', 'Follow-up', 'Cities', 'Products', 'Purchase planning', 'Profit', 'Cash & credit']) ChoiceChip(label: Text(option), selected: section == option, onSelected: (_) => setState(() { section = option; page = 0; sort = 'Default'; }))]),
         const SizedBox(height: 8),
         if (section == 'Follow-up') const Text('Uses all recorded order dates through today, not the selected period. At least three distinct order days required. Estimates only.'),
         if (section == 'Products' || section == 'Purchase planning') Text('Demand based on $observedDays observed calendar days. Current stock is live, not historical. Zero sales does not prove zero demand.'),
@@ -371,19 +385,28 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
         ],
         if (section == 'Cash & credit') Text('Older undated repayments cannot be assigned to a period. $incompletePayments selected sale lines have estimated initial payments.'),
         if (city != null || customer != null || product != null || category != null) const Text('Filtered sales reflect matching lines only. Shared expenses and cash movement are not allocated to customers or products.'),
-        OutlinedButton.icon(onPressed: tiles.isEmpty ? null : () => exportRows(rows), icon: const Icon(Icons.download_outlined), label: const Text('Export current report')),
-        if (tiles.isEmpty) const Card(child: ListTile(title: Text('No matching insights yet'))),
+        TextField(onChanged: (value) => setState(() { search = value; page = 0; }), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search report records')),
+        filter('Sort', sort, ['Default', 'Name A-Z', 'Highest value', 'Lowest value', if (section == 'Customers' || section == 'Cities') 'Most orders'], (value) => setState(() { sort = value ?? 'Default'; page = 0; })),
+        Wrap(spacing: 8, children: [OutlinedButton(onPressed: indices.isEmpty ? null : () => exportRows([rows.first, for (final i in indices) rows[i + 1]]), child: const Text('Export all filtered')), OutlinedButton(onPressed: visible.isEmpty ? null : () => exportRows([rows.first, for (final i in visible) rows[i + 1]]), child: const Text('Export current page'))]),
+        if (indices.isEmpty) const Card(child: ListTile(title: Text('No matching insights yet'))),
         Wrap(spacing: 6, children: [for (final mode in ['Cards', 'Table', 'Bar', 'Pie', 'Trend']) ChoiceChip(label: Text(mode), selected: visual == mode, onSelected: (_) => setState(() => visual = mode))]),
-        if (visual == 'Cards') ...tiles,
-        if (visual == 'Table') SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: rows.first.map((v) => DataColumn(label: Text(v))).toList(), rows: [for (var i = 1; i < rows.length; i++) DataRow(cells: rows[i].map((v) => DataCell(Text(v), onTap: actions[i - 1])).toList())])),
-        if (visual == 'Bar' || visual == 'Pie' || visual == 'Trend') _InsightChart(mode: visual, values: visual == 'Trend' ? {for (final d in (daily.keys.toList()..sort())) dateLabel(d): daily[d]!} : chartValues, pieAllowed: section != 'Profit' && section != 'Cash & credit' && section != 'Follow-up' && section != 'Purchase planning'),
+        if (visual == 'Cards' || visual == 'Table') ...[
+          Wrap(spacing: 6, children: [for (final n in [25, 50, 100]) ChoiceChip(label: Text('$n per page'), selected: pageSize == n, onSelected: (_) => setState(() { pageSize = n; page = 0; }))]),
+          Row(children: [IconButton(onPressed: currentPage > 0 ? () => setState(() => page = currentPage - 1) : null, icon: const Icon(Icons.chevron_left)), Expanded(child: Text('Page ${currentPage + 1} of $pageCount · ${indices.length} records', textAlign: TextAlign.center)), IconButton(onPressed: currentPage + 1 < pageCount ? () => setState(() => page = currentPage + 1) : null, icon: const Icon(Icons.chevron_right))]),
+        ],
+        if (visual == 'Cards') for (final i in visible) Card(child: ListTile(onTap: actions[i], title: Text(rows[i + 1][0]), subtitle: Text(rows[i + 1][1]), trailing: Text(rows[i + 1][2]))),
+        if (visual == 'Table') SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: rows.first.map((v) => DataColumn(label: Text(v))).toList(), rows: [for (final i in visible) DataRow(cells: rows[i + 1].map((v) => DataCell(Text(v), onTap: actions[i])).toList())])),
+        if (visual == 'Bar' || visual == 'Pie') Wrap(spacing: 6, children: [for (final n in [5, 10, 20]) ChoiceChip(label: Text('Top $n'), selected: chartLimit == n, onSelected: (_) => setState(() => chartLimit = n))]),
+        if (visual == 'Bar' || visual == 'Pie' || visual == 'Trend') _InsightChart(limit: chartLimit,mode: visual, values: visual == 'Trend' ? {for (final d in (daily.keys.toList()..sort())) dateLabel(d): daily[d]!} : filteredChart, pieAllowed: section != 'Profit' && section != 'Cash & credit' && section != 'Follow-up' && section != 'Purchase planning'),
       ]);
     },
   );
 }
 
 class _InsightChart extends StatelessWidget {
-  const _InsightChart({required this.mode, required this.values, this.pieAllowed = true});
+  const _InsightChart({required this.mode, required this.values, this.pieAllowed = true, this.limit = 10, this.fullScreen = false});
+  final int limit;
+  final bool fullScreen;
   final String mode;
   final Map<String, double> values;
   final bool pieAllowed;
@@ -392,14 +415,15 @@ class _InsightChart extends StatelessWidget {
     if (mode == 'Pie' && !pieAllowed) return const Text('Pie charts are not appropriate for overlapping totals or non-share metrics. Choose Bar or Trend.');
     final entries = values.entries.where((e) => e.value.isFinite && (mode != 'Pie' || e.value > 0)).toList();
     if (mode != 'Trend') entries.sort((a, b) => b.value.abs().compareTo(a.value.abs()));
-    final shown = mode == 'Trend' ? entries : entries.take(10).toList();
-    if (mode == 'Pie' && entries.length > 10) {
-      shown.add(MapEntry('Other', entries.skip(10).fold<double>(0, (v, e) => v + e.value)));
+    final shown = mode == 'Trend' ? entries : entries.take(limit).toList();
+    if (mode == 'Pie' && entries.length > limit) {
+      shown.add(MapEntry('Other', entries.skip(limit).fold<double>(0, (v, e) => v + e.value)));
     }
     if (shown.isEmpty) return const Text('No chart data');
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
       Text(mode == 'Trend' ? 'Daily sales revenue' : mode == 'Pie' ? 'Revenue share' : 'Top values'),
-      SizedBox(height: 220, width: double.infinity, child: CustomPaint(painter: _InsightPainter(mode, shown.map((e) => e.value).toList(), Theme.of(context).colorScheme.onSurface))),
+      if (!fullScreen) Align(alignment: Alignment.centerRight, child: IconButton(tooltip: 'Full screen chart', icon: const Icon(Icons.fullscreen), onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(mode)), body: SafeArea(child: SingleChildScrollView(child: _InsightChart(mode: mode, values: values, pieAllowed: pieAllowed, limit: limit, fullScreen: true)))))))),
+      SizedBox(height: fullScreen ? 360 : 220, width: double.infinity, child: CustomPaint(painter: _InsightPainter(mode, shown.map((e) => e.value).toList(), Theme.of(context).colorScheme.onSurface))),
       for (var i = 0; i < shown.length; i++) Row(children: [
         Container(width: 10, height: 10, color: Colors.primaries[i % Colors.primaries.length]),
         const SizedBox(width: 8),
