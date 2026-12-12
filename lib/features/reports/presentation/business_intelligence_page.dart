@@ -20,8 +20,6 @@ class _Insight {
   final customers = <String>{};
   final dates = <DateTime>{};
   final products = <String, int>{};
-  String name = '';
-  String city = '';
   void add(Map<String, dynamic> d, String order, String customer, String product, DateTime date) {
     final quantity = (d['quantity'] as num?)?.toInt() ?? 0;
     revenue += saleValue(d);
@@ -80,7 +78,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
     });
   }
 
-  Widget filter(String label, String? value, Iterable<String> choices, ValueChanged<String?> change) {
+  Widget filter(String label, String? value, Iterable<String> choices, ValueChanged<String?> change, {Map<String, String>? labels}) {
     final options = choices.where((v) => v.isNotEmpty).toSet().toList()..sort();
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -89,7 +87,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
         child: DropdownButtonHideUnderline(child: DropdownButton<String>(
           isExpanded: true, value: options.contains(value) ? value : null,
           hint: const Text('All'),
-          items: [const DropdownMenuItem<String>(value: null, child: Text('All')), for (final option in options) DropdownMenuItem(value: option, child: Text(option, overflow: TextOverflow.ellipsis))],
+          items: [const DropdownMenuItem<String>(value: null, child: Text('All')), for (final option in options) DropdownMenuItem(value: option, child: Text(labels?[option] ?? option, overflow: TextOverflow.ellipsis))],
           onChanged: change,
         )),
       ),
@@ -127,7 +125,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
         extension = 'csv';
       }
       if (!mounted) return;
-      await SharePlus.instance.share(ShareParams(files: [XFile.fromData(Uint8List.fromList(bytes))], fileNameOverrides: ['business_intelligence.$extension']));
+      await SharePlus.instance.share(ShareParams(files: [XFile.fromData(Uint8List.fromList(bytes), mimeType: format == 'PDF' ? 'application/pdf' : format == 'Excel' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv')], fileNameOverrides: ['business_intelligence.$extension']));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export failed')));
     }
@@ -311,9 +309,9 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
         Wrap(spacing: 6, children: [for (final option in ['Today', 'Yesterday', 'Last 7 days', 'Last 30 days', 'This month', 'Last month']) ActionChip(label: Text(option), onPressed: () => preset(option))]),
         ExpansionTile(title: const Text('Filters'), children: [
           filter('City', city, cities, (value) => setState(() => city = value)),
-          filter('Customer', customer, customerNames.keys, (value) => setState(() => customer = value)),
+          filter('Customer', customer, customerNames.keys, (value) => setState(() => customer = value), labels: customerNames),
           filter('Category', category, widget.products.map((p) => p.category), (value) => setState(() => category = value)),
-          filter('Product', product, names.keys, (value) => setState(() => product = value)),
+          filter('Product', product, names.keys, (value) => setState(() => product = value), labels: names),
           TextButton(onPressed: () => setState(() { city = null; customer = null; category = null; product = null; }), child: const Text('Reset filters')),
         ]),
         Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
