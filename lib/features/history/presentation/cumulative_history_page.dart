@@ -1,4 +1,7 @@
 import '../../../app_exports.dart';
+import 'dart:math' as math;
+import 'package:excel_plus/excel_plus.dart' as xlsx;
+import 'package:pdf/widgets.dart' as pw;
 
 class CumulativeHistoryPage extends StatefulWidget {
   const CumulativeHistoryPage({super.key, required this.controller, required this.products, this.showAmounts = true, this.todayOnly = false, this.language});
@@ -22,10 +25,44 @@ class CumulativeHistoryPage extends StatefulWidget {
 class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
 
+  String view = 'Daily';
+  String search = '';
+  int limit = 10, page = 0;
+  bool quantityMetric = false;
+
+  Future<void> export(List<List<String>> rows, String period) async {
+    final format = await showModalBottomSheet<String>(context: context, builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [for (final item in ['PDF', 'Excel', 'CSV']) ListTile(title: Text(item), onTap: () => Navigator.pop(ctx, item))])));
+    if (format == null || !mounted) return;
+    try {
+      final List<int> bytes;
+      final String extension;
+      if (format == 'PDF') {
+        final pdf = pw.Document();
+        String safe(String value) => value.replaceAll(RegExp(r'[^\x20-\x7E]'), '?');
+        pdf.addPage(pw.MultiPage(build: (_) => [pw.Text('Sales order cumulative - $period'), pw.TableHelper.fromTextArray(headers: rows.first.map(safe).toList(), data: rows.skip(1).map((r) => r.map(safe).toList()).toList(), cellStyle: const pw.TextStyle(fontSize: 8))]));
+        bytes = await pdf.save();
+        extension = 'pdf';
+      } else if (format == 'Excel') {
+        final book = xlsx.Excel.createExcel();
+        final sheet = book['Sales'];
+        for (final row in rows) { sheet.appendRow(row.map((v) => xlsx.TextCellValue(v)).toList()); }
+        bytes = book.encode() ?? (throw StateError('Excel export failed'));
+        extension = 'xlsx';
+      } else {
+        bytes = utf8.encode(rows.map((row) => row.map((v) { final safe = RegExp(r'^\s*[=+@-]').hasMatch(v) ? "'$v" : v; return '"${safe.replaceAll('"', '""')}"'; }).join(',')).join('\r\n'));
+        extension = 'csv';
+      }
+      if (!mounted) return;
+      await SharePlus.instance.share(ShareParams(files: [XFile.fromData(Uint8List.fromList(bytes), mimeType: format == 'PDF' ? 'application/pdf' : format == 'Excel' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv')], fileNameOverrides: ['cumulative_sales.$extension']));
+    } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export failed'))); }
+  }
+
   @override
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
     stream: widget.controller.transactions,
     builder: (context, snapshot) {
+      if (snapshot.hasError) return const Center(child: Text('Unable to load sales'));
+      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
       final today = DateTime.now();
       final grouped = <String, Map<String, ({int quantity, double value})>>{};
       for (final doc in snapshot.data?.docs ?? []) {
@@ -56,6 +93,16 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
               (dailyTotal, item) => dailyTotal + item.value,
             ),
       );
+      final products = <String, ({int quantity, double value})>{};
+      for (final items in grouped.values) { for (final e in items.entries) { final old = products[e.key]; products[e.key] = (quantity: (old?.quantity ?? 0) + e.value.quantity, value: (old?.value ?? 0) + e.value.value); } }
+      final useQuantity = quantityMetric || !widget.showAmounts;
+      final ranked = products.entries.where((e) => e.key.toLowerCase().contains(search.trim().toLowerCase())).toList()..sort((a,b) => useQuantity ? b.value.quantity.compareTo(a.value.quantity) : b.value.value.compareTo(a.value.value));
+      final pageCount = math.max(1, (ranked.length / 25).ceil());
+      final currentPage = page.clamp(0, pageCount - 1).toInt();
+      final daily = <String,double>{for (final d in dates.reversed) d: grouped[d]!.values.fold<double>(0, (v,e) => v + (useQuantity ? e.quantity : e.value))};
+      final productValues = <String,double>{for (final e in ranked) e.key: useQuantity ? e.value.quantity.toDouble() : e.value.value};
+      final period = widget.todayOnly ? 'Today' : '${month.month}/${month.year}';
+      final rows = <List<String>>[['Date','Product','Quantity',if (widget.showAmounts) 'Sales amount'], for (final d in dates) for (final e in grouped[d]!.entries) if (e.key.toLowerCase().contains(search.trim().toLowerCase())) [d,e.key,e.value.quantity.toString(),if (widget.showAmounts) e.value.value.toStringAsFixed(2)]];
       return ResponsivePage(children: [
         const Text('Sales order cumulative', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
@@ -84,7 +131,21 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
         ),
         const SizedBox(height: 8),
         if (dates.isEmpty) const Card(child: ListTile(title: Text('No transactions found.'))),
-        ...dates.map((date) {
+        if (widget.showAmounts && !widget.todayOnly) ...[
+          Wrap(spacing: 6, children: [for (final mode in ['Daily','Table','Bar','Pie','Trend']) ChoiceChip(label: Text(mode), selected: view == mode, onSelected: (_) => setState(() { view = mode; page = 0; }))]),
+          if (view != 'Daily') ...[
+            Wrap(spacing: 6, children: [for (final qty in [false,true]) ChoiceChip(label: Text(qty ? 'Quantity' : 'Sales value'), selected: quantityMetric == qty, onSelected: (_) => setState(() { quantityMetric = qty; page = 0; }))]),
+            if (view != 'Trend') TextField(onChanged: (v) => setState(() { search = v; page = 0; }), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search products')),
+          ],
+          OutlinedButton.icon(onPressed: rows.length <= 1 ? null : () => export(rows, period), icon: const Icon(Icons.download), label: const Text('Export monthly product details')),
+          if (view == 'Table') ...[
+            Row(children: [IconButton(onPressed: currentPage > 0 ? () => setState(() => page = currentPage - 1) : null, icon: const Icon(Icons.chevron_left)), Expanded(child: Text('Page ${currentPage + 1} of $pageCount · ${ranked.length} products', textAlign: TextAlign.center)), IconButton(onPressed: currentPage + 1 < pageCount ? () => setState(() => page = currentPage + 1) : null, icon: const Icon(Icons.chevron_right))]),
+            SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: const [DataColumn(label: Text('Product')),DataColumn(label: Text('Quantity')),DataColumn(label: Text('Sales'))], rows: [for (final e in ranked.skip(currentPage * 25).take(25)) DataRow(cells: [DataCell(Text(e.key)),DataCell(Text(e.value.quantity.toString())),DataCell(Text(e.value.value.toStringAsFixed(2)))])])),
+          ],
+          if (view == 'Bar' || view == 'Pie') Wrap(spacing: 6, children: [for (final n in [5,10,20]) ChoiceChip(label: Text('Top $n'), selected: limit == n, onSelected: (_) => setState(() => limit = n))]),
+          if (view == 'Bar' || view == 'Pie' || view == 'Trend') _CumulativeChart(mode: view, values: view == 'Trend' ? daily : productValues, limit: limit, quantity: useQuantity),
+        ],
+        if (view == 'Daily' || !widget.showAmounts || widget.todayOnly) ...dates.map((date) {
           final dailyTotal = grouped[date]!.values.fold<double>(
             0,
             (totalAmount, item) => totalAmount + item.value,
@@ -114,4 +175,66 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
       ]);
     },
   );
+}
+
+class _CumulativeChart extends StatelessWidget {
+  const _CumulativeChart({required this.mode, required this.values, required this.limit, required this.quantity, this.full = false});
+  final String mode;
+  final Map<String,double> values;
+  final int limit;
+  final bool quantity, full;
+  @override
+  Widget build(BuildContext context) {
+    final entries = values.entries.where((e) => e.value.isFinite && (mode != 'Pie' || e.value > 0)).toList();
+    final shown = mode == 'Trend' ? entries : entries.take(limit).toList();
+    if (mode == 'Pie' && entries.length > limit) shown.add(MapEntry('Other', entries.skip(limit).fold<double>(0, (v,e) => v + e.value)));
+    if (shown.isEmpty) return const Text('No chart data');
+    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+      Row(children: [Expanded(child: Text('${mode == 'Trend' ? 'Daily trend' : 'Product breakdown'} · ${quantity ? 'Quantity' : 'Sales value'}')), if (!full) IconButton(icon: const Icon(Icons.fullscreen), onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(mode)), body: SafeArea(child: SingleChildScrollView(child: _CumulativeChart(mode: mode, values: values, limit: limit, quantity: quantity, full: true))))))) ]),
+      SizedBox(height: full ? 350 : 220, width: double.infinity, child: CustomPaint(painter: _CumulativePainter(mode, shown.map((e) => e.value).toList(), Theme.of(context).colorScheme.onSurface))),
+      for (var i = 0; i < shown.length; i++) Row(children: [Container(width: 10,height: 10,color: Colors.primaries[i % Colors.primaries.length]),const SizedBox(width: 8),Expanded(child: Text(shown[i].key)),Text(shown[i].value.toStringAsFixed(quantity ? 0 : 2))]),
+    ])));
+  }
+}
+class _CumulativePainter extends CustomPainter {
+  _CumulativePainter(this.mode,this.values,this.ink);
+  final String mode;
+  final List<double> values;
+  final Color ink;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    if (mode == 'Pie') {
+      final total = values.fold<double>(0,(v,e) => v+e);
+      if (total <= 0) return;
+      final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: math.min(size.width,size.height)/2-8);
+      var start = -math.pi/2;
+      for (var i=0;i<values.length;i++) {
+        final sweep = values[i]/total*2*math.pi;
+        canvas.drawArc(rect,start,sweep,true,paint..color=Colors.primaries[i%Colors.primaries.length]);
+        start += sweep;
+      }
+      return;
+    }
+    final high = values.fold<double>(0,(v,e)=>math.max(v,e));
+    final low = values.fold<double>(0,(v,e)=>math.min(v,e));
+    final span = high == low ? 1.0 : high-low;
+    double y(double v) => 8+(high-v)/span*(size.height-16);
+    final step = size.width/values.length;
+    canvas.drawLine(Offset(0,y(0)),Offset(size.width,y(0)),paint..color=ink);
+    Offset? previous;
+    for(var i=0;i<values.length;i++){
+      final point=Offset(step*(i+.5),y(values[i]));
+      paint.color=Colors.primaries[i%Colors.primaries.length];
+      if(mode=='Trend'){
+        if(previous!=null) canvas.drawLine(previous,point,paint..strokeWidth=2);
+        canvas.drawCircle(point,3,paint);
+        previous=point;
+      }else{
+        canvas.drawRect(Rect.fromPoints(Offset(point.dx-step*.32,y(0)),Offset(point.dx+step*.32,point.dy)),paint);
+      }
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _CumulativePainter oldDelegate)=>true;
 }
