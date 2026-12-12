@@ -34,6 +34,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Flutter analyzer
+        run: flutter analyze
+
       # Do not edit Android Gradle, SDK, package ID, or version files in CI.
       # The release currently uses the configured debug signing key; replace it
       # with a dedicated release signing configuration before Play Store upload.
