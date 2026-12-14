@@ -338,14 +338,24 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
           break;
       }
       final indices = List<int>.generate(rows.length - 1, (i) => i).where((i) => rows[i + 1].join(' ').toLowerCase().contains(search.toLowerCase().trim())).toList();
-      if (sort != 'Default') indices.sort((a, b) {
-        if (sort == 'Name A-Z') return rows[a + 1][0].compareTo(rows[b + 1][0]);
-        if (sort == 'Most orders') return orderCounts[b].compareTo(orderCounts[a]);
-        final av = metrics[a], bv = metrics[b];
-        if (av == null) return bv == null ? 0 : 1;
-        if (bv == null) return -1;
-        return sort == 'Lowest value' ? av.compareTo(bv) : bv.compareTo(av);
-      });
+      if (sort != 'Default') {
+        indices.sort((a, b) {
+          if (sort == 'Name A-Z') {
+            return rows[a + 1][0].compareTo(rows[b + 1][0]);
+          }
+          if (sort == 'Most orders') {
+            return orderCounts[b].compareTo(orderCounts[a]);
+          }
+          final av = metrics[a], bv = metrics[b];
+          if (av == null) {
+            return bv == null ? 0 : 1;
+          }
+          if (bv == null) {
+            return -1;
+          }
+          return sort == 'Lowest value' ? av.compareTo(bv) : bv.compareTo(av);
+        });
+      }
       final pageCount = math.max(1, (indices.length / pageSize).ceil());
       final currentPage = page.clamp(0, pageCount - 1).toInt();
       final visible = indices.skip(currentPage * pageSize).take(pageSize).toList();
