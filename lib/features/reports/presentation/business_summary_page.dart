@@ -190,6 +190,7 @@ class _SummaryDetailsPageState extends State<_SummaryDetailsPage> {
 }
 
 class _BusinessSummaryState extends State<BusinessSummary> {
+  late final allTransactions = widget.controller.transactions;
   DateTime from = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime to = DateTime.now();
 
@@ -231,17 +232,46 @@ class _BusinessSummaryState extends State<BusinessSummary> {
   Widget build(
     BuildContext context,
   ) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: widget.controller.transactionsForRange(from, to),
+    stream: allTransactions,
     builder: (context, snapshot) {
+      if (snapshot.hasError) return const Center(child: Text('Unable to load business summary'));
+      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+      final start = DateTime(from.year, from.month, from.day);
+      final end = DateTime(to.year, to.month, to.day + 1);
+      bool inRange(dynamic raw) => raw is Timestamp && !raw.toDate().isBefore(start) && raw.toDate().isBefore(end);
+      final selected = snapshot.data!.docs.where((doc) => inRange(doc.data()['transactionDate'] ?? doc.data()['createdAt'])).toList();
+      var collections = 0.0;
+      var incomplete = false;
+      for (final doc in snapshot.data!.docs) {
+        final data = doc.data();
+        if ('${data['type'] ?? data['recordType'] ?? ''}'.trim().toLowerCase() != 'sale') continue;
+        if (inRange(data['transactionDate'] ?? data['createdAt'])) {
+          final initial = data['initialPaidAmount'];
+          if (initial is num) {
+            collections += initial.toDouble();
+          } else if (data['isCredit'] != true) {
+            collections += ((data['quantity'] as num?)?.toDouble() ?? 0) * ((data['unitPrice'] as num?)?.toDouble() ?? 0);
+          } else {
+            incomplete = true;
+          }
+        }
+        final payments = data['creditPayments'];
+        if (payments is List) {
+          for (final payment in payments) {
+            if (payment is Map && inRange(payment['date'])) collections += (payment['amount'] as num?)?.toDouble() ?? 0;
+          }
+        }
+      }
       var sales = 0.0;
       var purchases = 0.0;
       var grossProfit = 0.0;
-      var stockLoss = 0.0;
+      var damageLoss = 0.0;
+      var stolenLoss = 0.0;
       var expenses = 0.0;
       var itemsSold = 0;
       var saleEntries = 0;
       var purchaseEntries = 0;
-      for (final doc in snapshot.data?.docs ?? []) {
+      for (final doc in selected) {
         final data = doc.data();
         final type = '${data['type'] ?? data['recordType'] ?? ''}'
             .trim()
@@ -266,18 +296,19 @@ class _BusinessSummaryState extends State<BusinessSummary> {
             purchaseEntries++;
             break;
           case 'damage':
+            damageLoss += cost * quantity;
+            break;
           case 'stolen':
-            stockLoss += cost * quantity;
+            stolenLoss += cost * quantity;
             break;
           case 'expense':
             expenses += amount;
             break;
         }
       }
-      final totalLoss = stockLoss + expenses;
-      final netCashFlow = sales - purchases - totalLoss;
-      final profit = grossProfit > 0 ? grossProfit : 0.0;
-      final loss = (grossProfit < 0 ? -grossProfit : 0.0) + totalLoss;
+      final stockLoss = damageLoss + stolenLoss;
+      final netCashFlow = collections - purchases - expenses;
+      final netProfit = grossProfit - stockLoss - expenses;
       return ResponsivePage(
         children: [
           const Text(
@@ -311,7 +342,7 @@ class _BusinessSummaryState extends State<BusinessSummary> {
                 child: OutlinedButton.icon(
                   onPressed: () => _showExportOptions(
                     context,
-                    snapshot.data?.docs ?? const [],
+                    selected,
                   ),
                   icon: const Icon(Icons.file_download_outlined),
                   label: const Text('Export'),
@@ -322,7 +353,7 @@ class _BusinessSummaryState extends State<BusinessSummary> {
                 child: FilledButton.icon(
                   onPressed: () => _showExportOptions(
                     context,
-                    snapshot.data?.docs ?? const [],
+                    selected,
                     printOnly: true,
                   ),
                   icon: const Icon(Icons.print_outlined),
@@ -355,19 +386,19 @@ class _BusinessSummaryState extends State<BusinessSummary> {
                 onTap: () => _openDetails('Purchase spend', {'purchase'}),
               ),
               SummaryMetricCard(
-                label: 'Profit',
-                value: 'Rs ${profit.toStringAsFixed(2)}',
+                label: 'Gross profit',
+                value: 'Rs ${grossProfit.toStringAsFixed(2)}',
                 icon: Icons.trending_up,
                 color: const Color(0xFF168B57),
                 onTap: () => _openDetails('Profit sales', {'sale'}),
               ),
               SummaryMetricCard(
-                label: 'Loss',
-                value: 'Rs ${loss.toStringAsFixed(2)}',
+                label: 'Stock loss',
+                value: 'Rs ${stockLoss.toStringAsFixed(2)}',
                 icon: Icons.trending_down,
                 color: const Color(0xFFD34C4C),
                 onTap: () =>
-                    _openDetails('Loss', {'damage', 'stolen', 'expense'}),
+                    _openDetails('Stock loss', {'damage', 'stolen'}),
               ),
               SummaryMetricCard(
                 label: 'Expenses',
@@ -409,14 +440,31 @@ class _BusinessSummaryState extends State<BusinessSummary> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text('Profit breakdown', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  _summaryRow('Gross profit', grossProfit, const Color(0xFF168B57)),
+                  _summaryRow('Damaged stock', damageLoss, const Color(0xFFD34C4C)),
+                  _summaryRow('Stolen stock', stolenLoss, const Color(0xFFD34C4C)),
+                  _summaryRow('Business expenses', expenses, const Color(0xFFD34C4C)),
+                  const Divider(),
+                  _summaryRow('Net profit / loss', netProfit, netProfit < 0 ? const Color(0xFFD34C4C) : const Color(0xFF168B57), bold: true),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   const Text(
                     'Cash movement (not profit)',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 10),
-                  _summaryRow('Selling total', sales, const Color(0xFF168B57)),
+                  _summaryRow('Recorded collections', collections, const Color(0xFF168B57)),
                   _summaryRow('Buying total', purchases, primary),
-                  _summaryRow('Stock loss', stockLoss, const Color(0xFFD34C4C)),
                   _summaryRow(
                     'Business expenses',
                     expenses,
@@ -424,7 +472,7 @@ class _BusinessSummaryState extends State<BusinessSummary> {
                   ),
                   const Divider(height: 22),
                   _summaryRow(
-                    'Sales minus purchases',
+                    'Net operating cash movement',
                     netCashFlow,
                     netCashFlow < 0
                         ? const Color(0xFFD34C4C)
@@ -432,6 +480,9 @@ class _BusinessSummaryState extends State<BusinessSummary> {
                     bold: true,
                   ),
                   const SizedBox(height: 8),
+                  const Text('Assumes all receipts and purchases are cash. Excludes manual cash additions and withdrawals.'),
+                  if (incomplete) const Text('Some older credit orders lack initial payment details; collections may be understated.'),
+                  if (snapshot.data!.metadata.isFromCache) const Text('Offline data: totals may be incomplete.'),
                   Text(
                     '$saleEntries sale ${saleEntries == 1 ? 'entry' : 'entries'} • '
                     '$purchaseEntries purchase ${purchaseEntries == 1 ? 'entry' : 'entries'}',
