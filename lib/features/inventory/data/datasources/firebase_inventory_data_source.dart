@@ -704,6 +704,8 @@ class FirebaseInventoryDataSource {
     > items,
     required String party,
     required String city,
+    double? correctedInitialPaid,
+    double? expectedPaid,
   }) async {
     final stockChanges = <String, int>{};
     for (final item in items) {
@@ -726,7 +728,7 @@ class FirebaseInventoryDataSource {
         }
         original[item.transactionId] = data;
       }
-      final credit = original.values.any((data) => data['isCredit'] == true);
+      var credit = original.values.any((data) => data['isCredit'] == true);
       var remainingPaid = original.values.fold<double>(
         0,
         (amount, data) =>
@@ -738,13 +740,21 @@ class FirebaseInventoryDataSource {
             amount +
             (item.quantity == 0 ? 0 : item.quantity * item.unitPrice),
       );
-      if (credit && newTotal > 0 && remainingPaid > newTotal + .005) throw StateError('New total is below the amount already received.');
+      
       final payments = <Map<String, dynamic>>[];
       for (final data in original.values) {
         for (final event in (data['creditPayments'] as List? ?? [])) {
           payments.add(Map<String, dynamic>.from(event as Map));
         }
       }
+      final repaymentTotal = payments.fold<double>(0, (amount, event) => amount + ((event['amount'] as num?)?.toDouble() ?? 0));
+      if (correctedInitialPaid != null) {
+        if (expectedPaid == null || (remainingPaid - expectedPaid).abs() > .005) throw StateError('Payments changed. Reload before editing.');
+        if (!correctedInitialPaid.isFinite || correctedInitialPaid < 0 || correctedInitialPaid + repaymentTotal > newTotal + .005) throw StateError('Invalid initial payment or total below recorded repayments.');
+        remainingPaid = correctedInitialPaid + repaymentTotal;
+        credit = remainingPaid < newTotal - .005 || payments.isNotEmpty;
+      }
+      if (credit && newTotal > 0 && remainingPaid > newTotal + .005) throw StateError('New total is below the amount already received.');
       var initialRemaining = remainingPaid -
           payments.fold<double>(
             0,
