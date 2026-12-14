@@ -9,7 +9,7 @@ class CashFlowPage extends StatefulWidget {
   @override
   State<CashFlowPage> createState() => _CashFlowPageState();
 }
-typedef _Movement = ({DateTime at, String kind, String label, int amount});
+typedef _Movement = ({DateTime at, String kind, String label, int amount, String sourceId});
 int _cashCents(dynamic v) => v is num && v.isFinite ? (v * 100).round() : 0;
 DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
 
@@ -17,8 +17,8 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
       final entries=<_Movement>[];
       final checks=<Map<String,dynamic>>[];
       var incomplete=false;
-      void add(DateTime? at,String kind,String label,int amount){
-        if(at!=null&&!at.isBefore(start)&&!at.isAfter(now)&&amount!=0)entries.add((at:at,kind:kind,label:label,amount:amount));
+      void add(DateTime? at,String kind,String label,int amount,String sourceId){
+        if(at!=null&&!at.isBefore(start)&&!at.isAfter(now)&&amount!=0)entries.add((at:at,kind:kind,label:label,amount:amount,sourceId:sourceId));
       }
       for(final doc in transactionDocs){
         final d=doc.data();
@@ -27,18 +27,18 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
         final total=_cashCents(((d['quantity']??d['purchaseQuantity']) as num? ?? 0)*((d['unitPrice']??d['buyPrice']) as num? ?? 0));
         final label='${d['productName']??'Transaction'} · ${d['party']??''}';
         if(type=='sale'){
-          if(d['initialPaidAmount'] is num){add(at,'Sales receipts',label,_cashCents(d['initialPaidAmount']));}
-          else if(d['isCredit']!=true){add(at,'Sales receipts',label,total);}
+          if(d['initialPaidAmount'] is num){add(at,'Sales receipts',label,_cashCents(d['initialPaidAmount']),doc.id);}
+          else if(d['isCredit']!=true){add(at,'Sales receipts',label,total,doc.id);}
           else if(at!=null&&!at.isBefore(start)){incomplete=true;}
           final payments=d['creditPayments'];
-          if(payments is List){for(final payment in payments){if(payment is Map){final paidAt=_cashTime(payment['date']);if(paidAt==null){incomplete=true;}add(paidAt,'Credit collections',label,_cashCents(payment['amount']));}}}
-        }else if(type=='purchase'||type=='expense'){add(at,type=='purchase'?'Purchases':'Expenses',label,-total);}
+          if(payments is List){for(final payment in payments){if(payment is Map){final paidAt=_cashTime(payment['date']);if(paidAt==null){incomplete=true;}add(paidAt,'Credit collections',label,_cashCents(payment['amount']),doc.id);}}}
+        }else if(type=='purchase'||type=='expense'){add(at,type=='purchase'?'Purchases':'Expenses',label,-total,doc.id);}
       }
       for(final doc in manualDocs){
         final d=doc.data();final at=_cashTime(d['at']);if(at==null||at.isBefore(start))continue;
         if(d['kind']=='Verification'){checks.add(d);continue;}
         final value=(d['amount'] as num?)?.toInt()??0;
-        if(d['kind']=='Add cash'||d['kind']=='Withdraw cash'){add(at,d['kind'] as String,'${d['reason']??''}',d['kind']=='Add cash'?value:-value);}
+        if(d['kind']=='Add cash'||d['kind']=='Withdraw cash'){add(at,d['kind'] as String,'${d['reason']??''}',d['kind']=='Add cash'?value:-value,doc.id);}
       }
       entries.sort((a,b)=>a.at.compareTo(b.at));
       checks.sort((a,b)=>_cashTime(b['at'])!.compareTo(_cashTime(a['at'])!));
@@ -55,6 +55,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
   DateTimeRange? range;
   bool busy = false;
   int page = 0;
+  String? expandedMovement;
   int cents(dynamic v) => v is num && v.isFinite ? (v * 100).round() : 0;
   String money(int v) => 'Rs ${(v / 100).toStringAsFixed(2)}';
   DateTime day(DateTime d) => DateTime(d.year,d.month,d.day);
@@ -88,6 +89,104 @@ class _CashFlowPageState extends State<CashFlowPage> {
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is FirebaseException ? 'Unable to save cash record: ${error.code}' : error is StateError ? 'Cash book already initialized. Reopen Cash Flow.' : 'Unable to save cash record')));
     }finally{if(mounted)setState(()=>busy=false);}
   }
+  bool editable(_Movement e) => ['Add cash', 'Withdraw cash', 'Expenses'].contains(e.kind);
+
+  Future<void> changeMovement(_Movement e, {required bool remove}) async {
+    if (busy || !editable(e)) return;
+    final isExpense = e.kind == 'Expenses';
+    final ref = isExpense
+        ? FirebaseFirestore.instance.collection('transactions').doc(e.sourceId)
+        : book.collection('entries').doc(e.sourceId);
+    final amount = TextEditingController(text: (e.amount.abs() / 100).toStringAsFixed(2));
+    final reason = TextEditingController(text: e.label);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(remove ? 'Delete transaction?' : 'Edit transaction'),
+        content: remove
+            ? Text('Remove ${e.kind} of ${money(e.amount.abs())}? Cash balance will change by ${money(-e.amount)}.')
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(e.kind),
+                TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (Rs)')),
+                TextField(controller: reason, decoration: const InputDecoration(labelText: 'Description')),
+              ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(remove ? 'Delete' : 'Save')),
+        ],
+      ),
+    );
+    final value = double.tryParse(amount.text);
+    final description = reason.text.trim();
+    amount.dispose();
+    reason.dispose();
+    if (confirmed != true || !mounted || busy) return;
+    if (!remove && (value == null || !value.isFinite || value <= 0 || value > 1000000000 || description.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid amount and description.')));
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data();
+        if (data == null) throw StateError('Transaction no longer exists.');
+        if (isExpense) {
+          if (data['type'] != 'Expense' || _cashCents(((data['quantity'] as num?) ?? 0) * ((data['unitPrice'] as num?) ?? 0)) != e.amount.abs()) throw StateError('Expense changed. Reload first.');
+        } else if (data['kind'] != e.kind || data['amount'] != e.amount.abs()) {
+          throw StateError('Cash record changed. Reload first.');
+        }
+        if (remove) {
+          tx.delete(ref);
+        } else {
+          tx.update(ref, isExpense
+              ? {'productName': description, 'quantity': 1, 'unitPrice': cents(value!) / 100, 'updatedAt': FieldValue.serverTimestamp()}
+              : {'reason': description, 'amount': cents(value!), 'updatedAt': FieldValue.serverTimestamp()});
+        }
+      });
+      if (mounted) setState(() => expandedMovement = null);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to change transaction. Reload and try again.')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget movementTile(_Movement e) {
+    final key = '${e.kind}:${e.sourceId}:${e.at}';
+    final canEdit = editable(e);
+    final opened = expandedMovement == key;
+    return Card(
+      child: GestureDetector(
+        onHorizontalDragEnd: canEdit ? (details) {
+          if ((details.primaryVelocity ?? 0) < 0) {
+            setState(() => expandedMovement = key);
+          } else {
+            setState(() => expandedMovement = null);
+          }
+        } : null,
+        child: Row(children: [
+          Expanded(child: ListTile(
+            onTap: () {
+              if (canEdit) {
+                setState(() => expandedMovement = opened ? null : key);
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.kind == 'Purchases' ? 'Edit in Purchase History' : e.kind == 'Credit collections' ? 'Manage in Credit details' : 'Edit in Order History')));
+              }
+            },
+            title: Text(e.kind),
+            subtitle: Text('${e.label}\\n${e.at}'),
+            trailing: Text(money(e.amount), style: TextStyle(color: e.amount > 0 ? Colors.green : Colors.red)),
+          )),
+          if (opened && canEdit) ...[
+            IconButton(tooltip: 'Edit', color: Colors.blue, onPressed: busy ? null : () => changeMovement(e, remove: false), icon: const Icon(Icons.edit_outlined)),
+            IconButton(tooltip: 'Delete', color: Colors.red, onPressed: busy ? null : () => changeMovement(e, remove: true), icon: const Icon(Icons.delete_outline)),
+          ],
+        ]),
+      ),
+    );
+  }
+
   Future<void> export(List<List<String>> rows) async {
     final format=await showModalBottomSheet<String>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[for(final f in ['PDF','Excel','CSV'])ListTile(title:Text(f),onTap:()=>Navigator.pop(ctx,f))])));
     if(format==null||!mounted)return;
@@ -161,7 +260,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
         ],
         if(tab=='Transactions')...[
           Row(children:[IconButton(onPressed:current>0?()=>setState(()=>page=current-1):null,icon:const Icon(Icons.chevron_left)),Expanded(child:Text('Page ${current+1} of $pages',textAlign:TextAlign.center)),IconButton(onPressed:current+1<pages?()=>setState(()=>page=current+1):null,icon:const Icon(Icons.chevron_right))]),
-          for(final e in selected.reversed.skip(current*25).take(25))Card(child:ListTile(title:Text(e.kind),subtitle:Text('${e.label}\n${e.at}'),trailing:Text(money(e.amount),style:TextStyle(color:e.amount>0?Colors.green:Colors.red)))),
+          for(final e in selected.reversed.skip(current*25).take(25)) movementTile(e),
         ],
         if(tab=='History')for(final e in daily.entries.toList().reversed)Card(child:ExpansionTile(title:Text(date(e.key)),subtitle:Text('Closing ${money(e.value.close)}'),children:[metric('Opening',e.value.close-e.value.inc+e.value.out),metric('Cash in',e.value.inc),metric('Cash out',e.value.out),for(final m in selected.where((m)=>day(m.at)==e.key))ListTile(title:Text(m.label),subtitle:Text(m.kind),trailing:Text(money(m.amount)))])),
         if(tab=='Analytics')...[
