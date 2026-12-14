@@ -10,6 +10,42 @@ class CashFlowPage extends StatefulWidget {
   State<CashFlowPage> createState() => _CashFlowPageState();
 }
 typedef _Movement = ({DateTime at, String kind, String label, int amount});
+int _cashCents(dynamic v) => v is num && v.isFinite ? (v * 100).round() : 0;
+DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
+
+({List<_Movement> entries, List<Map<String,dynamic>> checks, bool incomplete, int balance}) calculateCashBalance({required DateTime start, required DateTime now, required int opening, required List<QueryDocumentSnapshot<Map<String,dynamic>>> transactionDocs, required List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs}) {
+      final entries=<_Movement>[];
+      final checks=<Map<String,dynamic>>[];
+      var incomplete=false;
+      void add(DateTime? at,String kind,String label,int amount){
+        if(at!=null&&!at.isBefore(start)&&!at.isAfter(now)&&amount!=0)entries.add((at:at,kind:kind,label:label,amount:amount));
+      }
+      for(final doc in transactionDocs){
+        final d=doc.data();
+        final type='${d['type']??d['recordType']??''}'.trim().toLowerCase();
+        final at=_cashTime(d['transactionDate'])??_cashTime(d['createdAt']);
+        final total=_cashCents(((d['quantity']??d['purchaseQuantity']) as num? ?? 0)*((d['unitPrice']??d['buyPrice']) as num? ?? 0));
+        final label='${d['productName']??'Transaction'} · ${d['party']??''}';
+        if(type=='sale'){
+          if(d['initialPaidAmount'] is num){add(at,'Sales receipts',label,_cashCents(d['initialPaidAmount']));}
+          else if(d['isCredit']!=true){add(at,'Sales receipts',label,total);}
+          else if(at!=null&&!at.isBefore(start)){incomplete=true;}
+          final payments=d['creditPayments'];
+          if(payments is List){for(final payment in payments){if(payment is Map){final paidAt=_cashTime(payment['date']);if(paidAt==null){incomplete=true;}add(paidAt,'Credit collections',label,_cashCents(payment['amount']));}}}
+        }else if(type=='purchase'||type=='expense'){add(at,type=='purchase'?'Purchases':'Expenses',label,-total);}
+      }
+      for(final doc in manualDocs){
+        final d=doc.data();final at=_cashTime(d['at']);if(at==null||at.isBefore(start))continue;
+        if(d['kind']=='Verification'){checks.add(d);continue;}
+        final value=(d['amount'] as num?)?.toInt()??0;
+        if(d['kind']=='Add cash'||d['kind']=='Withdraw cash'){add(at,d['kind'] as String,'${d['reason']??''}',d['kind']=='Add cash'?value:-value);}
+      }
+      entries.sort((a,b)=>a.at.compareTo(b.at));
+      checks.sort((a,b)=>_cashTime(b['at'])!.compareTo(_cashTime(a['at'])!));
+      final balance=entries.fold<int>(opening,(v,e)=>v+e.amount);
+  return (entries: entries, checks: checks, incomplete: incomplete, balance: balance);
+}
+
 class _CashFlowPageState extends State<CashFlowPage> {
   final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
   late final settings = book.snapshots();
@@ -89,35 +125,9 @@ class _CashFlowPageState extends State<CashFlowPage> {
       if(tx.hasError||records.hasError)return const Center(child:Text('Unable to load cash movements'));
       if(!tx.hasData||!records.hasData)return const Center(child:CircularProgressIndicator());
       final now=DateTime.now();
-      final entries=<_Movement>[];
-      final checks=<Map<String,dynamic>>[];
-      var incomplete=false;
-      void add(DateTime? at,String kind,String label,int amount){
-        if(at!=null&&!at.isBefore(start)&&!at.isAfter(now)&&amount!=0)entries.add((at:at,kind:kind,label:label,amount:amount));
-      }
-      for(final doc in tx.data!.docs){
-        final d=doc.data();
-        final type='${d['type']??d['recordType']??''}'.trim().toLowerCase();
-        final at=time(d['transactionDate'])??time(d['createdAt']);
-        final total=cents(((d['quantity']??d['purchaseQuantity']) as num? ?? 0)*((d['unitPrice']??d['buyPrice']) as num? ?? 0));
-        final label='${d['productName']??'Transaction'} · ${d['party']??''}';
-        if(type=='sale'){
-          if(d['initialPaidAmount'] is num){add(at,'Sales receipts',label,cents(d['initialPaidAmount']));}
-          else if(d['isCredit']!=true){add(at,'Sales receipts',label,total);}
-          else if(at!=null&&!at.isBefore(start)){incomplete=true;}
-          final payments=d['creditPayments'];
-          if(payments is List){for(final payment in payments){if(payment is Map){final paidAt=time(payment['date']);if(paidAt==null){incomplete=true;}add(paidAt,'Credit collections',label,cents(payment['amount']));}}}
-        }else if(type=='purchase'||type=='expense'){add(at,type=='purchase'?'Purchases':'Expenses',label,-total);}
-      }
-      for(final doc in records.data!.docs){
-        final d=doc.data();final at=time(d['at']);if(at==null||at.isBefore(start))continue;
-        if(d['kind']=='Verification'){checks.add(d);continue;}
-        final value=(d['amount'] as num?)?.toInt()??0;
-        if(d['kind']=='Add cash'||d['kind']=='Withdraw cash'){add(at,d['kind'] as String,'${d['reason']??''}',d['kind']=='Add cash'?value:-value);}
-      }
-      entries.sort((a,b)=>a.at.compareTo(b.at));
-      checks.sort((a,b)=>time(b['at'])!.compareTo(time(a['at'])!));
-      final balance=entries.fold<int>(opening,(v,e)=>v+e.amount);
+      final ledger = calculateCashBalance(start: start, now: now, opening: opening, transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
+      final entries = ledger.entries, checks = ledger.checks;
+      final incomplete = ledger.incomplete, balance = ledger.balance;
       final from=range?.start??day(now),end=range?.end??day(now);
       final until=DateTime(end.year,end.month,end.day+1);
       final selected=entries.where((e)=>!e.at.isBefore(from)&&e.at.isBefore(until)).toList();
@@ -203,4 +213,50 @@ class _CashPainter extends CustomPainter{
   }
   @override
   bool shouldRepaint(covariant _CashPainter oldDelegate)=>true;
+}
+
+class CashBalanceBanner extends StatefulWidget {
+  const CashBalanceBanner({super.key, required this.controller, required this.onTap});
+  final InventoryController controller;
+  final VoidCallback onTap;
+  @override
+  State<CashBalanceBanner> createState() => _CashBalanceBannerState();
+}
+class _CashBalanceBannerState extends State<CashBalanceBanner> {
+  final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
+  late final settings = book.snapshots(includeMetadataChanges: true);
+  late final manual = book.collection('entries').snapshots(includeMetadataChanges: true);
+  late final transactions = widget.controller.transactions;
+  Widget card(String value, String note, {bool negative = false}) {
+    final color = negative ? Colors.red : const Color(0xFF22B573);
+    return Card(
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      color: color.withValues(alpha: .035),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: color.withValues(alpha: .22))),
+      child: InkWell(onTap: widget.onTap, child: Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [Icon(Icons.account_balance_wallet_outlined, color: color), const SizedBox(width: 8), const Expanded(child: Text('Cash in hand', style: TextStyle(fontSize: 14))), Icon(Icons.chevron_right, color: color, size: 16)]),
+        const SizedBox(height: 8),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6), decoration: BoxDecoration(color: color.withValues(alpha: .06), borderRadius: BorderRadius.circular(10)), child: FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color)))),
+        Text(note, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+      ]))),
+    );
+  }
+  @override
+  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream: settings, builder: (context, config) {
+    if (config.hasError) return card('Unavailable', 'Tap to view cash flow');
+    if (!config.hasData) return card('Loading', 'Cash flow');
+    if (!config.data!.exists) return config.data!.metadata.isFromCache ? card('Unavailable', 'Connect to verify setup') : card('Set up', 'Set opening balance');
+    final data = config.data!.data()!;
+    final start = _cashTime(data['start']);
+    final opening = data['opening'];
+    if (start == null || opening is! num) return card('Pending', 'Opening balance');
+    return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream: transactions, builder: (context, tx) => StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream: manual, builder: (context, records) {
+      if (tx.hasError || records.hasError) return card('Unavailable', 'Tap to view cash flow');
+      if (!tx.hasData || !records.hasData) return card('Loading', 'Cash flow');
+      final ledger = calculateCashBalance(start: start, now: DateTime.now(), opening: opening.toInt(), transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
+      final cached = config.data!.metadata.isFromCache || tx.data!.metadata.isFromCache || records.data!.metadata.isFromCache;
+      return card('Rs ${(ledger.balance / 100).toStringAsFixed(2)}', cached ? 'Offline estimate' : ledger.incomplete ? 'Verify balance' : 'Estimated balance', negative: ledger.balance < 0);
+    }));
+  });
 }
