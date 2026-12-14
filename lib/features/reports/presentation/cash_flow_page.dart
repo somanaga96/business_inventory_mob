@@ -226,7 +226,10 @@ class _CashFlowPageState extends State<CashFlowPage> {
       final ledger = calculateCashBalance(start: start, now: now, opening: opening, transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
       final entries = ledger.entries, checks = ledger.checks;
       final incomplete = ledger.incomplete, balance = ledger.balance;
-      final from=range?.start??day(now),end=range?.end??day(now);
+      final requestedFrom=range?.start??day(now),end=range?.end??day(now);
+      final trackingDay=day(start);
+      final unavailable=end.isBefore(trackingDay);
+      final from=requestedFrom.isBefore(trackingDay)?trackingDay:requestedFrom;
       final until=DateTime(end.year,end.month,end.day+1);
       final selected=entries.where((e)=>!e.at.isBefore(from)&&e.at.isBefore(until)).toList();
       final periodOpening=entries.where((e)=>e.at.isBefore(from)).fold<int>(opening,(v,e)=>v+e.amount);
@@ -250,27 +253,29 @@ class _CashFlowPageState extends State<CashFlowPage> {
         const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
         if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
-        OutlinedButton.icon(icon:const Icon(Icons.calendar_today),label:Text('${date(from)} - ${date(end)}'),onPressed:()async{final picked=await showDateRangePicker(context:context,firstDate:day(start),lastDate:day(now),initialDateRange:DateTimeRange(start:from,end:end));if(picked!=null&&mounted)setState((){range=picked;page=0;});}),
+        OutlinedButton.icon(icon:const Icon(Icons.calendar_today),label:Text('${date(requestedFrom)} - ${date(end)}'),onPressed:()async{final picked=await showDateRangePicker(context:context,firstDate:DateTime(math.min(2020,start.year)),lastDate:day(now),initialDateRange:DateTimeRange(start:requestedFrom,end:end));if(picked!=null&&mounted)setState((){range=picked;page=0;});}),
+        Wrap(spacing:6,children:[for(final preset in ['Today','Yesterday','Last 7 days','This month','Last month']) ActionChip(label:Text(preset),onPressed:(){final today=day(now);final month=DateTime(now.year,now.month);final selectedRange=switch(preset){'Yesterday'=>DateTimeRange(start:DateTime(now.year,now.month,now.day-1),end:DateTime(now.year,now.month,now.day-1)),'Last 7 days'=>DateTimeRange(start:DateTime(now.year,now.month,now.day-6),end:today),'This month'=>DateTimeRange(start:month,end:today),'Last month'=>DateTimeRange(start:DateTime(now.year,now.month-1),end:DateTime(now.year,now.month,0)),_=>DateTimeRange(start:today,end:today)};setState((){range=selectedRange;page=0;});})]),
+        if(unavailable) const Text('Cash tracking was not active during this period.') else if(requestedFrom.isBefore(trackingDay)) Text('Partial period: cash tracking began ${date(start)}. Earlier balances are unavailable.'),
         Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState(()=>tab=name))]),
-        if(tab=='Overview')...[
+        if(!unavailable && tab=='Overview')...[
           Card(child:Column(children:[metric('Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),metric('Closing balance',running)])),
           Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
           OutlinedButton(onPressed:busy?null:()=>input('Verification',expected:balance),child:const Text('Verify money in hand')),
           if(checks.isNotEmpty)Card(child:Column(children:[ListTile(title:const Text('Last verification'),subtitle:Text(time(checks.first['at'])!.toString())),metric('Actual cash',(checks.first['amount'] as num).toInt()),metric('Difference at verification',(checks.first['amount'] as num).toInt()-(checks.first['expected'] as num).toInt())])),
         ],
-        if(tab=='Transactions')...[
+        if(!unavailable && tab=='Transactions')...[
           Row(children:[IconButton(onPressed:current>0?()=>setState(()=>page=current-1):null,icon:const Icon(Icons.chevron_left)),Expanded(child:Text('Page ${current+1} of $pages',textAlign:TextAlign.center)),IconButton(onPressed:current+1<pages?()=>setState(()=>page=current+1):null,icon:const Icon(Icons.chevron_right))]),
           for(final e in selected.reversed.skip(current*25).take(25)) movementTile(e),
         ],
-        if(tab=='History')for(final e in daily.entries.toList().reversed)Card(child:ExpansionTile(title:Text(date(e.key)),subtitle:Text('Closing ${money(e.value.close)}'),children:[metric('Opening',e.value.close-e.value.inc+e.value.out),metric('Cash in',e.value.inc),metric('Cash out',e.value.out),for(final m in selected.where((m)=>day(m.at)==e.key))ListTile(title:Text(m.label),subtitle:Text(m.kind),trailing:Text(money(m.amount)))])),
-        if(tab=='Analytics')...[
+        if(!unavailable && tab=='History')for(final e in daily.entries.toList().reversed)Card(child:ExpansionTile(title:Text(date(e.key)),subtitle:Text('Closing ${money(e.value.close)}'),children:[metric('Opening',e.value.close-e.value.inc+e.value.out),metric('Cash in',e.value.inc),metric('Cash out',e.value.out),for(final m in selected.where((m)=>day(m.at)==e.key))ListTile(title:Text(m.label),subtitle:Text(m.kind),trailing:Text(money(m.amount)))])),
+        if(!unavailable && tab=='Analytics')...[
           const Text('Cash inflow vs outflow'),_CashGraph(values:[incoming.toDouble(),outgoing.toDouble()],mode:'Bar'),metric('Cash in',incoming),metric('Cash out',outgoing),
           const Text('Closing balance trend'),_CashGraph(values:daily.values.map((v)=>v.close.toDouble()).toList(),mode:'Trend'),
           const Text('Cash outflow breakdown'),_CashGraph(values:categories.values.map((v)=>v.toDouble()).toList(),mode:'Pie'),
           for(final e in categories.entries)metric(e.key,e.value),
           SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(columns:const [DataColumn(label:Text('Date')),DataColumn(label:Text('In')),DataColumn(label:Text('Out')),DataColumn(label:Text('Closing'))],rows:[for(final e in daily.entries)DataRow(cells:[DataCell(Text(date(e.key))),DataCell(Text(money(e.value.inc))),DataCell(Text(money(e.value.out))),DataCell(Text(money(e.value.close)))])])),
         ],
-        OutlinedButton.icon(onPressed:()=>export(rows),icon:const Icon(Icons.download),label:const Text('Export PDF / Excel / CSV')),
+        if(!unavailable) OutlinedButton.icon(onPressed:()=>export(rows),icon:const Icon(Icons.download),label:const Text('Export PDF / Excel / CSV')),
       ]);
     }));
   });
