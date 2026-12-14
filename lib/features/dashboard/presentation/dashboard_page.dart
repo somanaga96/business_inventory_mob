@@ -1,4 +1,5 @@
 import '../../../app_exports.dart';
+import '../../reports/presentation/cash_flow_page.dart';
 
 class Dashboard extends StatelessWidget {
   /*
@@ -99,11 +100,28 @@ class Dashboard extends StatelessWidget {
       children: [
         BillsOverviewCard(controller: controller, openBills: () => openTab(6)),
         const SizedBox(height: 14),
-        InventorySummaryBanner(
-          value: value,
-          language: language,
-          onTap: () => openTab(2),
-        ),
+        LayoutBuilder(builder: (context, constraints) {
+          final inventory = InventorySummaryBanner(
+            value: value,
+            language: language,
+            onTap: () => openTab(2),
+          );
+          final cash = CashBalanceBanner(
+            controller: controller,
+            onTap: () => openTab(16),
+          );
+          if (constraints.maxWidth < 300) {
+            return Column(children: [inventory, cash]);
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: inventory),
+              const SizedBox(width: 8),
+              Expanded(child: cash),
+            ],
+          );
+        }),
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
