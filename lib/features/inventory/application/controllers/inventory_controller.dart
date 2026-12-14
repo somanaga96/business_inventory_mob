@@ -170,7 +170,9 @@ class InventoryController {
     > items,
     required String party,
     required String city,
-  }) => _dataSource.updateSaleOrder(items: items, party: party, city: city);
+    double? correctedInitialPaid,
+    double? expectedPaid,
+  }) => _dataSource.updateSaleOrder(items: items, party: party, city: city, correctedInitialPaid: correctedInitialPaid, expectedPaid: expectedPaid);
 
   Future<void> updateStockMovement({
     required String transactionId,
