@@ -48,8 +48,8 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
 
 class _CashFlowPageState extends State<CashFlowPage> {
   final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
-  late final settings = book.snapshots();
-  late final manual = book.collection('entries').snapshots();
+  late final settings = book.snapshots(includeMetadataChanges: true);
+  late final manual = book.collection('entries').snapshots(includeMetadataChanges: true);
   late final transactions = widget.controller.transactions;
   String tab = 'Overview';
   DateTimeRange? range;
@@ -84,8 +84,8 @@ class _CashFlowPageState extends State<CashFlowPage> {
       }else{
         await book.collection('entries').add({'kind':kind,'amount':result.amount,'reason':result.reason,'at':FieldValue.serverTimestamp(),if(kind=='Verification')'expected':expected});
       }
-    }catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Unable to save cash record')));
+    }catch(error){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is FirebaseException ? 'Unable to save cash record: ${error.code}' : error is StateError ? 'Cash book already initialized. Reopen Cash Flow.' : 'Unable to save cash record')));
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> export(List<List<String>> rows) async {
@@ -112,11 +112,10 @@ class _CashFlowPageState extends State<CashFlowPage> {
   Widget metric(String label,int value)=>ListTile(dense:true,title:Text(label),trailing:Text(money(value),style:const TextStyle(fontWeight:FontWeight.bold)));
   @override
   Widget build(BuildContext context)=>StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:settings,builder:(context,config){
-    if(config.hasError)return const Center(child:Text('Unable to load cash book'));
+    if(config.hasError)return Center(child:Text('Unable to load cash book: ${config.error is FirebaseException ? (config.error as FirebaseException).code : config.error}'));
     if(!config.hasData)return const Center(child:CircularProgressIndicator());
     if(!config.data!.exists){
-      if(config.data!.metadata.isFromCache)return const Center(child:Text('Connect to verify cash book setup'));
-      return ResponsivePage(children:[const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),const Text('Set your current physical cash once.'),FilledButton(onPressed:busy?null:()=>input('Opening'),child:const Text('Set opening balance'))]);
+      return ResponsivePage(children:[const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),const Text('Set your current physical cash once.'),if(config.data!.metadata.isFromCache) const Text('Checking server. Saving requires an internet connection and will not overwrite an existing opening balance.'),FilledButton(onPressed:busy?null:()=>input('Opening'),child:const Text('Set opening balance'))]);
     }
     final start=time(config.data!.data()!['start']);
     if(start==null)return const Center(child:Text('Waiting for opening balance confirmation'));
@@ -246,7 +245,7 @@ class _CashBalanceBannerState extends State<CashBalanceBanner> {
   Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream: settings, builder: (context, config) {
     if (config.hasError) return card('Unavailable', 'Tap to view cash flow');
     if (!config.hasData) return card('Loading', 'Cash flow');
-    if (!config.data!.exists) return config.data!.metadata.isFromCache ? card('Unavailable', 'Connect to verify setup') : card('Set up', 'Set opening balance');
+    if (!config.data!.exists) return card('Set up', config.data!.metadata.isFromCache ? 'Checking server' : 'Set opening balance');
     final data = config.data!.data()!;
     final start = _cashTime(data['start']);
     final opening = data['opening'];
