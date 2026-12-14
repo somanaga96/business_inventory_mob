@@ -657,9 +657,17 @@ class _BillsHistoryState extends State<BillsHistory> {
       return TextEditingController(text: '${doc.data()['unitPrice'] ?? 0}');
     }).toList();
 
+    final originalPaid = docs.fold<double>(0, (value, doc) => value + ((doc.data()['creditPaidAmount'] as num?)?.toDouble() ?? 0));
+    final repayments = docs.fold<double>(0, (value, doc) {
+      final events = doc.data()['creditPayments'];
+      return value + (events is List ? events.fold<double>(0, (totalValue, event) => totalValue + (event is Map ? (event['amount'] as num?)?.toDouble() ?? 0 : 0)) : 0);
+    });
+    final initialPaid = TextEditingController(text: (originalPaid - repayments).clamp(0.0, double.infinity).toStringAsFixed(2));
+    var correctPayment = false;
+    var fullyPaid = false;
     final save = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
         title: Text('Edit order $orderNumber'),
         content: SizedBox(
           width: double.maxFinite,
@@ -691,6 +699,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                           width: 70,
                           child: TextField(
                             controller: quantities[index],
+                            onChanged: (_) => refresh(() {}),
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
                               labelText: 'Qty',
@@ -703,6 +712,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                           width: 90,
                           child: TextField(
                             controller: prices[index],
+                            onChanged: (_) => refresh(() {}),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
@@ -714,7 +724,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                         IconButton(
                           tooltip: 'Remove item from order',
                           onPressed: () {
-                            quantities[index].text = '0';
+                            refresh(() => quantities[index].text = '0');
                             ScaffoldMessenger.of(dialogContext).showSnackBar(
                               const SnackBar(
                                 content: Text(
@@ -729,6 +739,15 @@ class _BillsHistoryState extends State<BillsHistory> {
                     ),
                   );
                 }),
+                const Divider(),
+                Text('Order total: Rs ${List.generate(docs.length, (index) => (int.tryParse(quantities[index].text) ?? 0) * (double.tryParse(prices[index].text) ?? 0)).fold<double>(0, (value, amount) => value + amount).toStringAsFixed(2)}'),
+                Text('Recorded repayments: Rs ${repayments.toStringAsFixed(2)}'),
+                SwitchListTile(title: const Text('Correct original payment'), value: correctPayment, onChanged: (value) => refresh(() => correctPayment = value)),
+                if (correctPayment) ...[
+                  SwitchListTile(title: const Text('Fully paid'), value: fullyPaid, onChanged: (value) => refresh(() => fullyPaid = value)),
+                  if (!fullyPaid) TextField(controller: initialPaid, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Original paid amount')),
+                  const Text('Corrects payment on the original order date. For new collections use Add payment. Existing repayments are retained.'),
+                ],
               ],
             ),
           ),
@@ -743,7 +762,7 @@ class _BillsHistoryState extends State<BillsHistory> {
             child: const Text('Save changes'),
           ),
         ],
-      ),
+      )),
     );
     if (save == true) {
       final updates =
@@ -768,6 +787,7 @@ class _BillsHistoryState extends State<BillsHistory> {
               ),
             );
           }
+          initialPaid.dispose();
           customer.dispose();
           city.dispose();
           for (final controller in [...quantities, ...prices]) {
@@ -789,6 +809,8 @@ class _BillsHistoryState extends State<BillsHistory> {
           items: updates,
           party: customer.text.trim(),
           city: city.text.trim(),
+          correctedInitialPaid: correctPayment ? (fullyPaid ? updates.fold<double>(0, (value, item) => value + item.quantity * item.unitPrice) - repayments : double.tryParse(initialPaid.text) ?? -1) : null,
+          expectedPaid: correctPayment ? originalPaid : null,
         );
       } on StateError catch (error) {
         if (mounted) {
@@ -803,6 +825,7 @@ class _BillsHistoryState extends State<BillsHistory> {
         }
       }
     }
+    initialPaid.dispose();
     customer.dispose();
     city.dispose();
     for (final controller in [...quantities, ...prices]) {
