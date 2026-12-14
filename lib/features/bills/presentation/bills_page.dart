@@ -10,6 +10,7 @@ class Bills extends StatefulWidget {
     required this.language,
     this.showLastCompletedOrder = false,
     this.showDailySummary = false,
+    this.lockPreviousOnNewOrder = false,
   });
   final List<Product> products;
   final Future<void> Function(
@@ -27,6 +28,7 @@ class Bills extends StatefulWidget {
   final ProductNameLanguage language;
   final bool showLastCompletedOrder;
   final bool showDailySummary;
+  final bool lockPreviousOnNewOrder;
   @override
   State<Bills> createState() => _BillsState();
 }
@@ -153,6 +155,7 @@ class _BillsState extends State<Bills> {
     final existing = cart[product!.id] ?? 0;
     if (existing + qty > maximumQuantity(product!)) return;
     setState(() {
+      if (widget.lockPreviousOnNewOrder && editingOrder == null) lastCompletedOrder = null;
       cart[product!.id] = existing + qty;
       prices[product!.id] = salePrice;
       product = null;
