@@ -1,0 +1,206 @@
+import '../../../app_exports.dart';
+import 'dart:math' as math;
+import 'package:excel_plus/excel_plus.dart' as xlsx;
+import 'package:pdf/widgets.dart' as pw;
+
+class CashFlowPage extends StatefulWidget {
+  const CashFlowPage({super.key, required this.controller});
+  final InventoryController controller;
+  @override
+  State<CashFlowPage> createState() => _CashFlowPageState();
+}
+typedef _Movement = ({DateTime at, String kind, String label, int amount});
+class _CashFlowPageState extends State<CashFlowPage> {
+  final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
+  late final settings = book.snapshots();
+  late final manual = book.collection('entries').snapshots();
+  late final transactions = widget.controller.transactions;
+  String tab = 'Overview';
+  DateTimeRange? range;
+  bool busy = false;
+  int page = 0;
+  int cents(dynamic v) => v is num && v.isFinite ? (v * 100).round() : 0;
+  String money(int v) => 'Rs ${(v / 100).toStringAsFixed(2)}';
+  DateTime day(DateTime d) => DateTime(d.year,d.month,d.day);
+  DateTime? time(dynamic v) => v is Timestamp ? v.toDate() : null;
+  String date(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+  Future<void> input(String kind, {int expected = 0}) async {
+    String amount = '', reason = '';
+    final result = await showDialog<({int amount,String reason})>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
+      final n=double.tryParse(amount);
+      final valid=n!=null && n.isFinite && n>=0 && n<=1000000000 && (kind=='Opening'||kind=='Verification'||(n>0&&reason.trim().isNotEmpty));
+      return AlertDialog(title:Text(kind),content:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(kind=='Opening') const Text('Count your cash now. Only later transactions will be included.'),
+        if(kind=='Verification') Text('Calculated: ${money(expected)}. Verification does not change the balance.'),
+        TextField(keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount (Rs)'),onChanged:(v)=>refresh(()=>amount=v)),
+        TextField(decoration:const InputDecoration(labelText:'Reason / notes'),onChanged:(v)=>refresh(()=>reason=v)),
+      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:valid?()=>Navigator.pop(ctx,(amount:cents(n),reason:reason.trim())):null,child:const Text('Save'))]);
+    }));
+    if(result==null||!mounted||busy)return;
+    setState(()=>busy=true);
+    try{
+      if(kind=='Opening'){
+        await FirebaseFirestore.instance.runTransaction((tx) async {
+          if((await tx.get(book)).exists)throw StateError('Already initialized');
+          tx.set(book,{'opening':result.amount,'start':FieldValue.serverTimestamp(),'note':result.reason});
+        });
+      }else{
+        await book.collection('entries').add({'kind':kind,'amount':result.amount,'reason':result.reason,'at':FieldValue.serverTimestamp(),if(kind=='Verification')'expected':expected});
+      }
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Unable to save cash record')));
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> export(List<List<String>> rows) async {
+    final format=await showModalBottomSheet<String>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[for(final f in ['PDF','Excel','CSV'])ListTile(title:Text(f),onTap:()=>Navigator.pop(ctx,f))])));
+    if(format==null||!mounted)return;
+    try{
+      final List<int> bytes;
+      final String ext;
+      if(format=='PDF'){
+        final pdf=pw.Document();
+        pdf.addPage(pw.MultiPage(maxPages:500,build:(_)=>[pw.Text('Cash Flow - estimated ledger'),pw.TableHelper.fromTextArray(headers:rows.first,data:rows.skip(1).map((r)=>r.map((v)=>v.replaceAll(RegExp(r'[^\x20-\x7E]'),'?')).toList()).toList(),cellStyle:const pw.TextStyle(fontSize:8))]));
+        bytes=await pdf.save();ext='pdf';
+      }else if(format=='Excel'){
+        final excel=xlsx.Excel.createExcel();
+        for(final r in rows){excel['Cash Flow'].appendRow(r.map((v)=>xlsx.TextCellValue(v)).toList());}
+        bytes=excel.encode()??(throw StateError('Export failed'));ext='xlsx';
+      }else{
+        bytes=utf8.encode(rows.map((r)=>r.map((v){final safe=RegExp(r'^\s*[=+@-]').hasMatch(v)?"'$v":v;return '"${safe.replaceAll('"','""')}"';}).join(',')).join('\r\n'));ext='csv';
+      }
+      if(!mounted)return;
+      await SharePlus.instance.share(ShareParams(files:[XFile.fromData(Uint8List.fromList(bytes),mimeType:format=='PDF'?'application/pdf':format=='Excel'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv')],fileNameOverrides:['cash_flow.$ext']));
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Export failed')));}
+  }
+  Widget metric(String label,int value)=>ListTile(dense:true,title:Text(label),trailing:Text(money(value),style:const TextStyle(fontWeight:FontWeight.bold)));
+  @override
+  Widget build(BuildContext context)=>StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:settings,builder:(context,config){
+    if(config.hasError)return const Center(child:Text('Unable to load cash book'));
+    if(!config.hasData)return const Center(child:CircularProgressIndicator());
+    if(!config.data!.exists){
+      if(config.data!.metadata.isFromCache)return const Center(child:Text('Connect to verify cash book setup'));
+      return ResponsivePage(children:[const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),const Text('Set your current physical cash once.'),FilledButton(onPressed:busy?null:()=>input('Opening'),child:const Text('Set opening balance'))]);
+    }
+    final start=time(config.data!.data()!['start']);
+    if(start==null)return const Center(child:Text('Waiting for opening balance confirmation'));
+    final opening=(config.data!.data()!['opening'] as num).toInt();
+    return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:transactions,builder:(context,tx)=>StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:manual,builder:(context,records){
+      if(tx.hasError||records.hasError)return const Center(child:Text('Unable to load cash movements'));
+      if(!tx.hasData||!records.hasData)return const Center(child:CircularProgressIndicator());
+      final now=DateTime.now();
+      final entries=<_Movement>[];
+      final checks=<Map<String,dynamic>>[];
+      var incomplete=false;
+      void add(DateTime? at,String kind,String label,int amount){
+        if(at!=null&&!at.isBefore(start)&&!at.isAfter(now)&&amount!=0)entries.add((at:at,kind:kind,label:label,amount:amount));
+      }
+      for(final doc in tx.data!.docs){
+        final d=doc.data();
+        final type='${d['type']??d['recordType']??''}'.trim().toLowerCase();
+        final at=time(d['transactionDate'])??time(d['createdAt']);
+        final total=cents(((d['quantity']??d['purchaseQuantity']) as num? ?? 0)*((d['unitPrice']??d['buyPrice']) as num? ?? 0));
+        final label='${d['productName']??'Transaction'} · ${d['party']??''}';
+        if(type=='sale'){
+          if(d['initialPaidAmount'] is num){add(at,'Sales receipts',label,cents(d['initialPaidAmount']));}
+          else if(d['isCredit']!=true){add(at,'Sales receipts',label,total);}
+          else if(at!=null&&!at.isBefore(start)){incomplete=true;}
+          final payments=d['creditPayments'];
+          if(payments is List){for(final payment in payments){if(payment is Map){final paidAt=time(payment['date']);if(paidAt==null){incomplete=true;}add(paidAt,'Credit collections',label,cents(payment['amount']));}}}
+        }else if(type=='purchase'||type=='expense'){add(at,type=='purchase'?'Purchases':'Expenses',label,-total);}
+      }
+      for(final doc in records.data!.docs){
+        final d=doc.data();final at=time(d['at']);if(at==null||at.isBefore(start))continue;
+        if(d['kind']=='Verification'){checks.add(d);continue;}
+        final value=(d['amount'] as num?)?.toInt()??0;
+        if(d['kind']=='Add cash'||d['kind']=='Withdraw cash'){add(at,d['kind'] as String,'${d['reason']??''}',d['kind']=='Add cash'?value:-value);}
+      }
+      entries.sort((a,b)=>a.at.compareTo(b.at));
+      checks.sort((a,b)=>time(b['at'])!.compareTo(time(a['at'])!));
+      final balance=entries.fold<int>(opening,(v,e)=>v+e.amount);
+      final from=range?.start??day(now),end=range?.end??day(now);
+      final until=DateTime(end.year,end.month,end.day+1);
+      final selected=entries.where((e)=>!e.at.isBefore(from)&&e.at.isBefore(until)).toList();
+      final periodOpening=entries.where((e)=>e.at.isBefore(from)).fold<int>(opening,(v,e)=>v+e.amount);
+      final incoming=selected.where((e)=>e.amount>0).fold<int>(0,(v,e)=>v+e.amount);
+      final outgoing=selected.where((e)=>e.amount<0).fold<int>(0,(v,e)=>v-e.amount);
+      final daily=<DateTime,({int inc,int out,int close})>{};
+      var running=periodOpening;
+      for(var d=from;d.isBefore(until);d=DateTime(d.year,d.month,d.day+1)){
+        final movements=selected.where((e)=>day(e.at)==d);
+        final inc=movements.where((e)=>e.amount>0).fold<int>(0,(v,e)=>v+e.amount);
+        final out=movements.where((e)=>e.amount<0).fold<int>(0,(v,e)=>v-e.amount);
+        running+=inc-out;daily[d]=(inc:inc,out:out,close:running);
+      }
+      final categories=<String,int>{};
+      for(final e in selected){if(e.amount<0)categories.update(e.kind,(v)=>v-e.amount,ifAbsent:()=>-e.amount);}
+      final rows=<List<String>>[['Date','Category','Description','Cash in','Cash out','Balance'],[date(from),'Opening','','','',money(periodOpening)],for(final e in selected)[e.at.toIso8601String(),e.kind,e.label,e.amount>0?money(e.amount):'',e.amount<0?money(-e.amount):'',''],[date(end),'Closing','',money(incoming),money(outgoing),money(running)]];
+      final pages=math.max(1,(selected.length/25).ceil()),current=page.clamp(0,math.max(1,(selected.length/25).ceil())-1).toInt();
+      return ResponsivePage(children:[
+        const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),
+        Card(color:primary,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Estimated money in hand',style:TextStyle(color:Colors.white)),Text(money(balance),style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold)),Text('Tracking since ${date(start)}',style:const TextStyle(color:Colors.white))]))),
+        const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
+        if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
+        if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
+        OutlinedButton.icon(icon:const Icon(Icons.calendar_today),label:Text('${date(from)} - ${date(end)}'),onPressed:()async{final picked=await showDateRangePicker(context:context,firstDate:day(start),lastDate:day(now),initialDateRange:DateTimeRange(start:from,end:end));if(picked!=null&&mounted)setState((){range=picked;page=0;});}),
+        Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState(()=>tab=name))]),
+        if(tab=='Overview')...[
+          Card(child:Column(children:[metric('Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),metric('Closing balance',running)])),
+          Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
+          OutlinedButton(onPressed:busy?null:()=>input('Verification',expected:balance),child:const Text('Verify money in hand')),
+          if(checks.isNotEmpty)Card(child:Column(children:[ListTile(title:const Text('Last verification'),subtitle:Text(time(checks.first['at'])!.toString())),metric('Actual cash',(checks.first['amount'] as num).toInt()),metric('Difference at verification',(checks.first['amount'] as num).toInt()-(checks.first['expected'] as num).toInt())])),
+        ],
+        if(tab=='Transactions')...[
+          Row(children:[IconButton(onPressed:current>0?()=>setState(()=>page=current-1):null,icon:const Icon(Icons.chevron_left)),Expanded(child:Text('Page ${current+1} of $pages',textAlign:TextAlign.center)),IconButton(onPressed:current+1<pages?()=>setState(()=>page=current+1):null,icon:const Icon(Icons.chevron_right))]),
+          for(final e in selected.reversed.skip(current*25).take(25))Card(child:ListTile(title:Text(e.kind),subtitle:Text('${e.label}\n${e.at}'),trailing:Text(money(e.amount),style:TextStyle(color:e.amount>0?Colors.green:Colors.red)))),
+        ],
+        if(tab=='History')for(final e in daily.entries.toList().reversed)Card(child:ExpansionTile(title:Text(date(e.key)),subtitle:Text('Closing ${money(e.value.close)}'),children:[metric('Opening',e.value.close-e.value.inc+e.value.out),metric('Cash in',e.value.inc),metric('Cash out',e.value.out),for(final m in selected.where((m)=>day(m.at)==e.key))ListTile(title:Text(m.label),subtitle:Text(m.kind),trailing:Text(money(m.amount)))])),
+        if(tab=='Analytics')...[
+          const Text('Cash inflow vs outflow'),_CashGraph(values:[incoming.toDouble(),outgoing.toDouble()],mode:'Bar'),metric('Cash in',incoming),metric('Cash out',outgoing),
+          const Text('Closing balance trend'),_CashGraph(values:daily.values.map((v)=>v.close.toDouble()).toList(),mode:'Trend'),
+          const Text('Cash outflow breakdown'),_CashGraph(values:categories.values.map((v)=>v.toDouble()).toList(),mode:'Pie'),
+          for(final e in categories.entries)metric(e.key,e.value),
+          SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(columns:const [DataColumn(label:Text('Date')),DataColumn(label:Text('In')),DataColumn(label:Text('Out')),DataColumn(label:Text('Closing'))],rows:[for(final e in daily.entries)DataRow(cells:[DataCell(Text(date(e.key))),DataCell(Text(money(e.value.inc))),DataCell(Text(money(e.value.out))),DataCell(Text(money(e.value.close)))])])),
+        ],
+        OutlinedButton.icon(onPressed:()=>export(rows),icon:const Icon(Icons.download),label:const Text('Export PDF / Excel / CSV')),
+      ]);
+    }));
+  });
+}
+class _CashGraph extends StatelessWidget{
+  const _CashGraph({required this.values,required this.mode});
+  final List<double> values;
+  final String mode;
+  @override
+  Widget build(BuildContext context)=>values.isEmpty?const Text('No data'):SizedBox(height:180,width:double.infinity,child:CustomPaint(painter:_CashPainter(values,mode,Theme.of(context).colorScheme.onSurface)));
+}
+class _CashPainter extends CustomPainter{
+  _CashPainter(this.values,this.mode,this.ink);
+  final List<double> values;
+  final String mode;
+  final Color ink;
+  @override
+  void paint(Canvas canvas,Size size){
+    final paint=Paint();
+    if(mode=='Pie'){
+      final total=values.fold<double>(0,(v,e)=>v+e);if(total<=0)return;
+      var angle=-math.pi/2;
+      final rect=Rect.fromCircle(center:size.center(Offset.zero),radius:math.min(size.width,size.height)/2-8);
+      for(var i=0;i<values.length;i++){final sweep=values[i]/total*2*math.pi;canvas.drawArc(rect,angle,sweep,true,paint..color=Colors.primaries[i%Colors.primaries.length]);angle+=sweep;}return;
+    }
+    final high=values.fold<double>(0,(v,e)=>math.max(v,e)),low=values.fold<double>(0,(v,e)=>math.min(v,e));
+    final span=high==low?1.0:high-low;
+    double y(double v)=>8+(high-v)/span*(size.height-16);
+    final step=size.width/values.length;
+    canvas.drawLine(Offset(0,y(0)),Offset(size.width,y(0)),paint..color=ink);
+    Offset? previous;
+    for(var i=0;i<values.length;i++){
+      final point=Offset(step*(i+.5),y(values[i]));
+      paint.color=mode=='Bar'?(i==0?Colors.green:Colors.red):ink;
+      if(mode=='Trend'){if(previous!=null)canvas.drawLine(previous,point,paint..strokeWidth=2);canvas.drawCircle(point,3,paint);previous=point;}
+      else{canvas.drawRect(Rect.fromPoints(Offset(point.dx-step*.3,y(0)),Offset(point.dx+step*.3,point.dy)),paint);}
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _CashPainter oldDelegate)=>true;
+}
