@@ -62,7 +62,9 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   bool _isPurchaseOrDamage(Map<String, dynamic> d) =>
       _isPurchase(d) || _isDamage(d) || _isExpense(d);
 
-  String _movementLabel(Map<String, dynamic> d) => _isDamage(d)
+  String _movementLabel(Map<String, dynamic> d) => _isExpense(d)
+      ? _text('Expense', 'செலவு')
+      : _isDamage(d)
       ? _text('Damage / loss', 'சேதம் / இழப்பு')
       : _text('Purchase', 'கொள்முதல்');
   String _short(String value, int maxLength) => value.length <= maxLength
@@ -94,8 +96,10 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
   ) async {
     final data = doc.data();
+    final expense = _isExpense(data);
+    final description = TextEditingController(text: _productName(data));
     final quantity = TextEditingController(text: '${_qty(data)}');
-    final price = TextEditingController(text: _price(data).toStringAsFixed(2));
+    final price = TextEditingController(text: (expense ? _total(data) : _price(data)).toStringAsFixed(2));
     final party = TextEditingController(text: '${data['party'] ?? ''}');
     final city = TextEditingController(text: '${data['city'] ?? ''}');
     final note = TextEditingController(text: '${data['note'] ?? ''}');
@@ -109,22 +113,24 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                if (expense)
+                  TextField(controller: description, decoration: const InputDecoration(labelText: 'Expense description'))
+                else Text(
                   _productName(data),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                TextField(
+                if (!expense) TextField(
                   controller: quantity,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Quantity'),
                 ),
-                if (_isPurchase(data))
+                if (_isPurchase(data) || expense)
                   TextField(
                     controller: price,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(labelText: 'Buy price'),
+                    decoration: InputDecoration(labelText: expense ? 'Amount (Rs)' : 'Buy price'),
                   ),
                 TextField(
                   controller: party,
@@ -150,7 +156,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                       lastDate: DateTime(2100),
                       initialDate: date,
                     );
-                    if (picked != null) setDialogState(() => date = picked);
+                    if (picked != null) setDialogState(() => date = DateTime(picked.year, picked.month, picked.day, date.hour, date.minute, date.second, date.millisecond, date.microsecond));
                   },
                   icon: const Icon(Icons.calendar_today_outlined),
                   label: Text(_date(date)),
@@ -172,11 +178,11 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       ),
     );
     if (save == true) {
-      final newQuantity = int.tryParse(quantity.text) ?? 0;
-      final newPrice = _isPurchase(data)
+      final newQuantity = expense ? 1 : int.tryParse(quantity.text) ?? 0;
+      final newPrice = (_isPurchase(data) || expense)
           ? double.tryParse(price.text)
           : _price(data);
-      if (newQuantity <= 0 || newPrice == null || newPrice < 0) {
+      if (newQuantity <= 0 || newPrice == null || !newPrice.isFinite || newPrice < 0 || (expense && (newPrice <= 0 || description.text.trim().isEmpty))) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Enter a valid quantity and price.')),
@@ -184,7 +190,24 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         }
       } else {
         try {
-          await widget.controller.updateStockMovement(
+          if (expense) {
+            await FirebaseFirestore.instance.runTransaction((tx) async {
+              final current = await tx.get(doc.reference);
+              if (!current.exists || !_isExpense(current.data()!)) throw StateError('Expense no longer exists.');
+              if (_total(current.data()!) != _total(data)) throw StateError('Expense changed. Reload and try again.');
+              tx.update(doc.reference, {
+                'productName': description.text.trim(),
+                'quantity': 1,
+                'change': 0,
+                'unitPrice': newPrice,
+                'party': party.text.trim(),
+                'city': city.text.trim(),
+                'note': note.text.trim(),
+                'transactionDate': Timestamp.fromDate(date),
+                'updatedAt': FieldValue.serverTimestamp(),
+              });
+            });
+          } else await widget.controller.updateStockMovement(
             transactionId: doc.id,
             productId: '${data['productId']}',
             oldChange: _change(data),
@@ -196,16 +219,16 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             note: note.text.trim(),
             date: date,
           );
-        } on StateError catch (error) {
+        } catch (error) {
           if (mounted) {
             ScaffoldMessenger.of(
               context,
-            ).showSnackBar(SnackBar(content: Text(error.message.toString())));
+            ).showSnackBar(SnackBar(content: Text(error.toString())));
           }
         }
       }
     }
-    for (final controller in [quantity, price, party, city, note]) {
+    for (final controller in [description, quantity, price, party, city, note]) {
       controller.dispose();
     }
   }
@@ -218,7 +241,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete movement?'),
         content: Text(
-          'Delete ${_productName(doc.data())}? Stock will be adjusted.',
+          _isExpense(doc.data()) ? 'Delete ${_productName(doc.data())}? Cash balance will be recalculated; stock is unchanged.' : 'Delete ${_productName(doc.data())}? Stock will be adjusted.',
         ),
         actions: [
           TextButton(
@@ -234,7 +257,14 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     );
     if (confirmed != true) return;
     try {
-      await widget.controller.deleteStockMovement(
+      if (_isExpense(doc.data())) {
+        await FirebaseFirestore.instance.runTransaction((tx) async {
+          final current = await tx.get(doc.reference);
+          if (!current.exists || !_isExpense(current.data()!)) throw StateError('Expense no longer exists.');
+          if (_total(current.data()!) != _total(doc.data())) throw StateError('Expense changed. Reload and try again.');
+          tx.delete(doc.reference);
+        });
+      } else await widget.controller.deleteStockMovement(
         transactionId: doc.id,
         productId: '${doc.data()['productId']}',
         change: _change(doc.data()),
@@ -242,7 +272,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     } on StateError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message.toString())));
+            .showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
   }
@@ -669,7 +699,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               ),
             ),
           ...byDate.entries.map((entry) {
-            final dailyTotal = entry.value.fold<double>(0, (sum, doc) => sum + _total(doc.data()));
+            final dailyTotal = entry.value.fold<double>(0, (totalValue, doc) => totalValue + _total(doc.data()));
             return Card(
               clipBehavior: Clip.antiAlias,
               child: ExpansionTile(
