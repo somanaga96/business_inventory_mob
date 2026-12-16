@@ -52,6 +52,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
   late final manual = book.collection('entries').snapshots(includeMetadataChanges: true);
   late final transactions = widget.controller.transactions;
   String tab = 'Overview';
+  String period = 'Today';
   DateTimeRange? range;
   bool busy = false;
   int page = 0;
@@ -226,8 +227,9 @@ class _CashFlowPageState extends State<CashFlowPage> {
       final ledger = calculateCashBalance(start: start, now: now, opening: opening, transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
       final entries = ledger.entries, checks = ledger.checks;
       final incomplete = ledger.incomplete, balance = ledger.balance;
-      final requestedFrom=range?.start??day(now),end=range?.end??day(now);
       final trackingDay=day(start);
+      final isToday=period=='Today';
+      final requestedFrom=isToday?day(now):(range?.start??trackingDay),end=isToday?day(now):(range?.end??day(now));
       final unavailable=end.isBefore(trackingDay);
       final from=requestedFrom.isBefore(trackingDay)?trackingDay:requestedFrom;
       final until=DateTime(end.year,end.month,end.day+1);
@@ -253,11 +255,24 @@ class _CashFlowPageState extends State<CashFlowPage> {
         const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
         if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
-        OutlinedButton.icon(icon:const Icon(Icons.calendar_today),label:Text('${date(requestedFrom)} - ${date(end)}'),onPressed:()async{final picked=await showDateRangePicker(context:context,firstDate:DateTime(math.min(2020,start.year)),lastDate:day(now),initialDateRange:DateTimeRange(start:requestedFrom,end:end));if(picked!=null&&mounted)setState((){range=picked;page=0;});}),
-        if(unavailable) const Text('Cash tracking was not active during this period.') else if(requestedFrom.isBefore(trackingDay)) Text('Partial period: cash tracking began ${date(start)}. Earlier balances are unavailable.'),
+        Wrap(spacing:8,runSpacing:8,children:[
+          ChoiceChip(
+            label:const Text('Today'),
+            selected:isToday,
+            onSelected:(_)=>setState((){period='Today';page=0;}),
+          ),
+          ChoiceChip(
+            label:const Text('Overall'),
+            selected:!isToday,
+            onSelected:(_)=>setState((){period='Overall';page=0;}),
+          ),
+        ]),
+        if(!isToday)OutlinedButton.icon(icon:const Icon(Icons.calendar_today),label:Text('${date(requestedFrom)} - ${date(end)}'),onPressed:()async{final picked=await showDateRangePicker(context:context,firstDate:trackingDay,lastDate:day(now),initialDateRange:DateTimeRange(start:requestedFrom,end:end));if(picked!=null&&mounted)setState((){range=picked;page=0;});}),
+        Text(isToday?'Today: ${date(now)}':'Overall: ${date(requestedFrom)} - ${date(end)}'),
+        if(unavailable) const Text('Cash tracking was not active during this period.'),
         Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState(()=>tab=name))]),
         if(!unavailable && tab=='Overview')...[
-          Card(child:Column(children:[metric('Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),metric('Closing balance',running)])),
+          Card(child:Column(children:[metric(isToday?'Opening balance today':'Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),if(isToday)metric('Today alone cash in hand',incoming-outgoing),metric(isToday?'Cash in hand today':'Cash in hand overall',running)])),
           Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
           OutlinedButton(onPressed:busy?null:()=>input('Verification',expected:balance),child:const Text('Verify money in hand')),
           if(checks.isNotEmpty)Card(child:Column(children:[ListTile(title:const Text('Last verification'),subtitle:Text(time(checks.first['at'])!.toString())),metric('Actual cash',(checks.first['amount'] as num).toInt()),metric('Difference at verification',(checks.first['amount'] as num).toInt()-(checks.first['expected'] as num).toInt())])),

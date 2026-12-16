@@ -21,10 +21,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Flutter 3.47.9 matches this project's current Android Gradle setup.
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          # Flutter 3.47.9 matches this project's current Android Gradle setup.
           flutter-version: '3.47.9'
           channel: stable
           cache: true
@@ -35,10 +35,9 @@ jobs:
       - name: Flutter analyzer
         run: flutter analyze
 
-      # Do not edit Android Gradle, SDK, package ID, or version files in CI.
-      # The release currently uses the configured debug signing key; replace it
-      # with a dedicated release signing configuration before Play Store upload.
       - name: Build split release APKs
+        # The project is currently configured to sign release builds with the
+        # debug key. Configure a dedicated release key before Play Store use.
         run: flutter build apk --release --split-per-abi
 
       - name: Verify split APKs
