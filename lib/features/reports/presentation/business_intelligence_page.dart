@@ -251,13 +251,66 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
         matching.add(entry);
         if (isSale) daily.update(day(date), (v) => v + saleValue(d), ifAbsent: () => saleValue(d));
       }
-      void open(String title, List<Map<String, dynamic>> data) {
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _InsightDetails(title: title, period: '${dateLabel(from)} - ${dateLabel(to)}', data: data, export: (rows) => exportRows(rows, title: title))));
+      void open(String title, List<Map<String, dynamic>> data, {bool financial = false}) {
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _InsightDetails(title: title, period: '${dateLabel(from)} - ${dateLabel(to)}', data: data, financial: financial, export: (rows) => exportRows(rows, title: title))));
       }
       List<Map<String, dynamic>> byCustomer(String id, {bool history = false}) => (history ? allMatching : matching).where((d) => key(field(d, 'type')) == 'sale' && '${key(field(d, 'party'))} | ${key(field(d, 'city'))}' == id).toList();
       List<Map<String, dynamic>> byProduct(String id) => matching.where((d) => d['_pid'] == id).toList();
+      List<Map<String, dynamic>> byType(Set<String> types) => matching.where((d) => types.contains(key(field(d, 'type')))).toList();
+      List<Map<String, dynamic>> financialRows(String title) {
+        final result = <Map<String, dynamic>>[];
+        void add(Map<String, dynamic> d, String type, double amount, dynamic stamp) {
+          result.add({...d, 'type': type, 'transactionDate': stamp, '_detailAmount': amount});
+        }
+        final cash = title == 'Collections in period' || title == 'Old credit collected' || title == 'Estimated cash movement';
+        if (cash) {
+          for (final d in allMatching.where((d) => key(field(d, 'type')) == 'sale')) {
+            final date = dateOf(d)!;
+            double recorded = 0;
+            final payments = d['creditPayments'];
+            if (payments is List) {
+              for (final payment in payments) {
+                if (payment is! Map) continue;
+                final amount = (payment['amount'] as num?)?.toDouble() ?? 0;
+                recorded += amount;
+                final stamp = payment['date'];
+                if (stamp is Timestamp && inside(stamp.toDate()) && (title != 'Old credit collected' || date.isBefore(day(from)))) {
+                  add(d, 'Credit repayment', amount, stamp);
+                }
+              }
+            }
+            if (title != 'Old credit collected' && inside(date)) {
+              final initial = d['initialPaidAmount'];
+              final amount = initial is num ? initial.toDouble() : d['isCredit'] != true ? saleValue(d) : (saleValue(d) - saleDue(d) - recorded).clamp(0.0, double.infinity).toDouble();
+              if (amount != 0) {
+                add(d, 'Initial payment', amount, Timestamp.fromDate(date));
+              }
+            }
+          }
+        }
+        for (final d in matching) {
+          final type = key(field(d, 'type'));
+          final stamp = d['transactionDate'] ?? d['createdAt'];
+          final quantity = ((d['quantity'] ?? d['purchaseQuantity']) as num?)?.toDouble() ?? 0;
+          final price = ((d['unitPrice'] ?? d['buyPrice']) as num?)?.toDouble() ?? 0;
+          final cost = d['mrp'];
+          if ((title == 'Expenses' && type == 'expense') || (title == 'Purchase spend' && type == 'purchase')) {
+            add(d, type, quantity * price, stamp);
+          } else if ((title == 'Stock loss' || title == 'Estimated net profit') && (type == 'damage' || type == 'stolen')) {
+            add(d, type, cost is num && cost > 0 ? quantity * cost.toDouble() * (title == 'Estimated net profit' ? -1 : 1) : 0, stamp);
+          } else if ((title == 'Estimated net profit' || title == 'Gross profit') && type == 'sale') {
+            add(d, 'Gross profit', cost is num && cost > 0 ? saleValue(d) - quantity * cost.toDouble() : 0, stamp);
+          } else if ((title == 'Estimated cash movement' && (type == 'purchase' || type == 'expense')) || (title == 'Estimated net profit' && type == 'expense')) {
+            add(d, type, -quantity * price, stamp);
+          }
+        }
+        return result;
+      }
       void line(String title, String details, String value, {List<Map<String, dynamic>> Function()? data, double? metric, int orders = 0}) {
-        void action() => open(title, data?.call() ?? matching);
+        void action() {
+          final financial = data == null && {'Expenses', 'Stock loss', 'Purchase spend', 'Gross profit', 'Estimated net profit', 'Collections in period', 'Old credit collected', 'Estimated cash movement'}.contains(title);
+          open(title, financial ? financialRows(title) : data?.call() ?? byType({'sale'}), financial: financial);
+        }
         actions.add(action);
         rows.add([title, details, value]);
         metrics.add(metric ?? double.tryParse(value.replaceFirst('Rs ', '')));
@@ -488,8 +541,9 @@ class _InsightPainter extends CustomPainter {
 }
 
 class _InsightDetails extends StatefulWidget {
-  const _InsightDetails({required this.title, required this.period, required this.data, required this.export});
+  const _InsightDetails({required this.title, required this.period, required this.data, required this.export, this.financial = false});
   final String title, period;
+  final bool financial;
   final List<Map<String, dynamic>> data;
   final Future<void> Function(List<List<String>>) export;
   @override
@@ -497,7 +551,7 @@ class _InsightDetails extends StatefulWidget {
 }
 
 class _InsightDetailsState extends State<_InsightDetails> {
-  String mode = 'Orders';
+  late String mode = widget.financial ? 'Movements' : 'Orders';
   String field(Map<String, dynamic> d, String k) => (d[k] ?? '').toString();
   String date(Map<String, dynamic> d) {
     final stamp = d['transactionDate'] ?? d['createdAt'];
@@ -506,9 +560,43 @@ class _InsightDetailsState extends State<_InsightDetails> {
     return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
   }
   String money(double v) => 'Rs ${v.toStringAsFixed(2)}';
+  Widget financialDetails() {
+    final data = widget.data.toList()..sort((a, b) => date(b).compareTo(date(a)));
+    double amount(Map<String, dynamic> d) => (d['_detailAmount'] as num).toDouble();
+    final total = data.fold<double>(0, (value, d) => value + amount(d));
+    final groups = <String, double>{};
+    final trend = <String, double>{};
+    for (final d in data) {
+      final label = field(d, 'productName').isEmpty ? field(d, 'type') : field(d, 'productName');
+      groups.update(label, (value) => value + amount(d), ifAbsent: () => amount(d));
+      trend.update(date(d), (value) => value + amount(d), ifAbsent: () => amount(d));
+    }
+    final rows = <List<String>>[
+      ['Date', 'Type', 'Description', 'Party', 'Amount'],
+      for (final d in data) [date(d), field(d, 'type'), field(d, 'productName'), field(d, 'party'), amount(d).toStringAsFixed(2)],
+    ];
+    return Scaffold(appBar: AppBar(title: Text(widget.title)), body: SafeArea(child: ResponsivePage(children: [
+      Text(widget.period),
+      Text('Recorded total: ${money(total)} · ${data.length} entries'),
+      if (widget.title.contains('profit') || widget.title == 'Stock loss') const Text('Unknown costs are excluded from the calculated amounts.'),
+      Wrap(spacing: 6, children: [
+        for (final value in ['Movements', 'Table', 'Bar', 'Pie', 'Trend'])
+          ChoiceChip(label: Text(value == 'Movements' ? 'Details' : value), selected: mode == value, onSelected: (_) => setState(() => mode = value)),
+      ]),
+      OutlinedButton.icon(onPressed: () => widget.export(rows), icon: const Icon(Icons.download), label: const Text('Export details')),
+      if (data.isEmpty) const Text('No matching transactions'),
+      if (mode == 'Movements') for (final d in data) Card(child: ListTile(title: Text(field(d, 'productName')), subtitle: Text('${date(d)} · ${field(d, 'type')} · ${field(d, 'party')}'), trailing: Text(money(amount(d))))),
+      if (mode == 'Table') SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: rows.first.map((v) => DataColumn(label: Text(v))).toList(), rows: rows.skip(1).map((r) => DataRow(cells: r.map((v) => DataCell(Text(v))).toList())).toList())),
+      if (mode == 'Bar' || mode == 'Pie' || mode == 'Trend') _InsightChart(mode: mode, pieAllowed: data.every((d) => amount(d) >= 0), values: mode == 'Trend' ? {for (final k in (trend.keys.toList()..sort())) k: trend[k]!} : groups),
+    ])));
+  }
+
   bool sale(Map<String, dynamic> d) => field(d, 'type').toLowerCase() == 'sale';
   @override
   Widget build(BuildContext context) {
+    if (widget.financial) {
+      return financialDetails();
+    }
     final sales = widget.data.where(sale).toList();
     final orders = <String, List<Map<String, dynamic>>>{};
     final groups = <String, double>{};
