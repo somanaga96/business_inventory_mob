@@ -38,7 +38,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64 repository secret}"
+          : "${STORE_PASSWORD:?Missing ANDROID_STORE_PASSWORD repository secret}"
+          : "${KEY_ALIAS:?Missing ANDROID_KEY_ALIAS repository secret}"
+          : "${KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD repository secret}"
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
           {
             echo "storePassword=$STORE_PASSWORD"
             echo "keyPassword=$KEY_PASSWORD"
