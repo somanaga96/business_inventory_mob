@@ -176,7 +176,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
               }
             },
             title: Text(e.kind),
-            subtitle: Text('${e.label}\\n${e.at}'),
+            subtitle: Text('${e.label}\n${date(e.at)} · ${e.at.hour.toString().padLeft(2, '0')}:${e.at.minute.toString().padLeft(2, '0')}'),
             trailing: Text(money(e.amount), style: TextStyle(color: e.amount > 0 ? Colors.green : Colors.red)),
           )),
           if (opened && canEdit) ...[
