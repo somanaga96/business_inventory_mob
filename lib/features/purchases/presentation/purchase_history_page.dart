@@ -207,18 +207,20 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 'updatedAt': FieldValue.serverTimestamp(),
               });
             });
-          } else await widget.controller.updateStockMovement(
-            transactionId: doc.id,
-            productId: '${data['productId']}',
-            oldChange: _change(data),
-            quantity: newQuantity,
-            type: '${data['type']}',
-            unitPrice: newPrice,
-            party: party.text.trim(),
-            city: city.text.trim(),
-            note: note.text.trim(),
-            date: date,
-          );
+          } else {
+            await widget.controller.updateStockMovement(
+              transactionId: doc.id,
+              productId: '${data['productId']}',
+              oldChange: _change(data),
+              quantity: newQuantity,
+              type: '${data['type']}',
+              unitPrice: newPrice,
+              party: party.text.trim(),
+              city: city.text.trim(),
+              note: note.text.trim(),
+              date: date,
+            );
+          }
         } catch (error) {
           if (mounted) {
             ScaffoldMessenger.of(
@@ -264,11 +266,13 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
           if (_total(current.data()!) != _total(doc.data())) throw StateError('Expense changed. Reload and try again.');
           tx.delete(doc.reference);
         });
-      } else await widget.controller.deleteStockMovement(
-        transactionId: doc.id,
-        productId: '${doc.data()['productId']}',
-        change: _change(doc.data()),
-      );
+      } else {
+        await widget.controller.deleteStockMovement(
+          transactionId: doc.id,
+          productId: '${doc.data()['productId']}',
+          change: _change(doc.data()),
+        );
+      }
     } on StateError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
