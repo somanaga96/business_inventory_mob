@@ -45,11 +45,6 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       ListTile(title: Text(_text('Own withdrawals', 'சொந்த பயன்பாட்டிற்கு எடுத்த பணம்')), trailing: Text(_withdrawalTotal(docs).toStringAsFixed(2))),
       ListTile(title: Text(_text('Total expenses and withdrawals', 'மொத்த செலவு மற்றும் எடுத்த பணம்')), trailing: Text((expenses + _withdrawalTotal(docs)).toStringAsFixed(2))),
     ])),
-    if (tab == 1) ...docs.map((doc) {
-      final data = doc.data();
-      final at = (data['at'] as Timestamp).toDate();
-      return Card(child: ListTile(title: Text('${data['reason'] ?? 'Withdrawal'}'), subtitle: Text('${_date(at)} · Own withdrawal · Edit in Cash Flow'), trailing: Text(((data['amount'] as num) / 100).toStringAsFixed(2))));
-    }),
   ];
 
   bool get _isTamil => widget.language == ProductNameLanguage.tamil;
@@ -628,11 +623,26 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     return values;
   }
 
-  List<String> get _metricLabels => [_text('Purchase', 'கொள்முதல்'), _text('Sales', 'விற்பனை'), _text('Expenses', 'செலவு'), _text('Stock loss', 'இருப்பு இழப்பு')];
-  List<MaterialColor> get _metricColors => [Colors.blue, Colors.green, Colors.red, Colors.orange];
+  DateTime _withdrawalDay(QueryDocumentSnapshot<Map<String, dynamic>> doc, {bool monthly = false}) {
+    final date = (doc.data()['at'] as Timestamp).toDate();
+    return DateTime(date.year, date.month, monthly ? 1 : date.day);
+  }
 
-  List<Widget> _cumulative(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
-    final totals = _totals(docs);
+  Widget _withdrawalRow(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    return ListTile(
+      leading: const Icon(Icons.account_balance_wallet_outlined, color: Colors.orange),
+      title: Text('${data['reason'] ?? 'Withdrawal'}'),
+      subtitle: Text(_text('Own withdrawal · Edit in Cash Flow', 'சொந்த செலவு · பணப்புழக்கத்தில் திருத்தவும்')),
+      trailing: Text(((data['amount'] as num) / 100).toStringAsFixed(2)),
+    );
+  }
+
+  List<String> get _metricLabels => [_text('Purchase', 'கொள்முதல்'), _text('Sales', 'விற்பனை'), _text('Expenses', 'செலவு'), _text('Stock loss', 'இருப்பு இழப்பு'), _text('Own withdrawals', 'சொந்த செலவு')];
+  List<MaterialColor> get _metricColors => [Colors.blue, Colors.green, Colors.red, Colors.orange, Colors.purple];
+
+  List<Widget> _cumulative(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, List<QueryDocumentSnapshot<Map<String, dynamic>>> withdrawals) {
+    final totals = [..._totals(docs), _withdrawalTotal(withdrawals)];
     final groups = <DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
     for (final doc in docs) {
       final date = _when(doc.data());
@@ -642,14 +652,20 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       final key = DateTime(date.year, date.month, cumulativeMode == 'Monthly' ? 1 : date.day);
       groups.putIfAbsent(key, () => []).add(doc);
     }
-    final dates = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    final withdrawalGroups = <DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+    for (final doc in withdrawals) {
+      final key = _withdrawalDay(doc, monthly: cumulativeMode == 'Monthly');
+      withdrawalGroups.putIfAbsent(key, () => []).add(doc);
+    }
+    final dates = {...groups.keys, ...withdrawalGroups.keys}.toList()..sort((a, b) => b.compareTo(a));
+    List<double> dayTotals(DateTime date) => [..._totals(groups[date] ?? []), _withdrawalTotal(withdrawalGroups[date] ?? [])];
     final maxValue = totals.fold<double>(0, (largest, value) => value > largest ? value : largest);
-    final deductionTotal = totals[0] + totals[2] + totals[3];
+    final deductionTotal = totals[0] + totals[2] + totals[3] + totals[4];
     return [
       Text(_text('Sales include credit; these totals are not cash flow or profit.', 'விற்பனையில் கடன் விற்பனையும் அடங்கும். இது பண இருப்பு அல்லது லாபம் அல்ல.')),
-      for (var i = 0; i < 4; i += 2)
+      for (var i = 0; i < totals.length; i += 2)
         Row(children: [
-          for (var j = i; j < i + 2; j++)
+          for (var j = i; j < i + 2 && j < totals.length; j++)
             Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(_metricLabels[j]),
               Text(totals[j].toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
@@ -662,8 +678,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       if (cumulativeMode == 'Daily' || cumulativeMode == 'Monthly')
         for (final date in dates)
           Card(child: ExpansionTile(key: PageStorageKey('cumulative-$cumulativeMode-$date'), title: Text(cumulativeMode == 'Monthly' ? '${date.month}/${date.year}' : _date(date)), children: [
-            for (var i = 0; i < 4; i++)
-              ListTile(title: Text(_metricLabels[i]), trailing: Text(_totals(groups[date]!)[i].toStringAsFixed(2))),
+            for (var i = 0; i < totals.length; i++)
+              ListTile(title: Text(_metricLabels[i]), trailing: Text(dayTotals(date)[i].toStringAsFixed(2))),
           ])),
       if (cumulativeMode == 'Table')
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: [
@@ -672,21 +688,21 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         ], rows: [
           for (final date in dates) DataRow(cells: [
             DataCell(Text(_date(date))),
-            for (final value in _totals(groups[date]!)) DataCell(Text(value.toStringAsFixed(2))),
+            for (final value in dayTotals(date)) DataCell(Text(value.toStringAsFixed(2))),
           ]),
           DataRow(cells: [const DataCell(Text('Total')), for (final value in totals) DataCell(Text(value.toStringAsFixed(2)))]),
         ])),
       if (cumulativeMode == 'Bar')
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < totals.length; i++)
           Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${_metricLabels[i]}: ${totals[i].toStringAsFixed(2)}'),
             LinearProgressIndicator(value: maxValue > 0 ? (totals[i] / maxValue).clamp(0.0, 1.0).toDouble() : 0, color: _metricColors[i], minHeight: 18),
           ])),
       if (cumulativeMode == 'Pie') ...[
-        const Text('Purchase, expenses and stock loss distribution (not cash outflow)'),
+        const Text('Purchase, expenses, stock loss and withdrawals (not cash outflow)'),
         if (deductionTotal > 0)
-          SizedBox(height: 180, child: CustomPaint(painter: _HistoryPie([totals[0], totals[2], totals[3]], [_metricColors[0], _metricColors[2], _metricColors[3]]), child: const SizedBox.expand())),
-        for (final i in [0, 2, 3])
+          SizedBox(height: 180, child: CustomPaint(painter: _HistoryPie([totals[0], totals[2], totals[3], totals[4]], [_metricColors[0], _metricColors[2], _metricColors[3], _metricColors[4]]), child: const SizedBox.expand())),
+        for (final i in [0, 2, 3, 4])
           ListTile(leading: Icon(Icons.circle, color: _metricColors[i]), title: Text(_metricLabels[i]), trailing: Text('${deductionTotal > 0 ? (totals[i] / deductionTotal * 100).toStringAsFixed(1) : "0"}%')),
       ],
     ];
@@ -730,6 +746,13 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             final amount = d['amount'];
             return d['kind'] == 'Withdraw cash' && at is Timestamp && amount is num && amount > 0 && !at.toDate().isBefore(start) && at.toDate().isBefore(end) && '${d['reason'] ?? ''}'.toLowerCase().contains(query.toLowerCase());
           }).toList()..sort((a, b) => (b.data()['at'] as Timestamp).compareTo(a.data()['at'] as Timestamp));
+          final ownByDate = <DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+          if (tab == 1) {
+            for (final doc in withdrawals) {
+              ownByDate.putIfAbsent(_withdrawalDay(doc), () => []).add(doc);
+            }
+          }
+          final days = {...byDate.keys, ...ownByDate.keys}.toList()..sort((a, b) => b.compareTo(a));
           return ResponsivePage(
         horizontalPaddingFactor: .015,
         children: [
@@ -857,16 +880,19 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               ..._withdrawalSummary(withdrawals, _totals(docs)[2]),
             ],
           ],
-          if (tab == 3 && snapshot.hasData) ..._cumulative(docs),
-          if (tab != 3) ...byDate.entries.map((entry) {
-            final dailyTotal = entry.value.fold<double>(0, (totalValue, doc) => totalValue + _total(doc.data()));
+          if (tab == 3 && snapshot.hasData) ..._cumulative(docs, withdrawals),
+          if (tab != 3) ...days.map((day) {
+            final entries = byDate[day] ?? [];
+            final own = ownByDate[day] ?? [];
+            final businessTotal = entries.fold<double>(0, (totalValue, doc) => totalValue + _total(doc.data()));
+            final dailyTotal = businessTotal + _withdrawalTotal(own);
             return Card(
               clipBehavior: Clip.antiAlias,
               child: ExpansionTile(
-                key: PageStorageKey('purchase-history-$tab-${entry.key.toIso8601String()}'),
+                key: PageStorageKey('purchase-history-$tab-${day.toIso8601String()}'),
                 initiallyExpanded: false,
-                title: Text(_date(entry.key), style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text('${entry.value.length} ${_text('transactions', 'பதிவுகள்')}'),
+                title: Text(_date(day), style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text('${entries.length + own.length} ${_text('transactions', 'பதிவுகள்')}'),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -876,8 +902,13 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                   ],
                 ),
                 children: [
-                  for (var index = 0; index < entry.value.length; index++)
-                    _movementRow(entry.value[index], index + 1),
+                  for (var index = 0; index < entries.length; index++)
+                    _movementRow(entries[index], index + 1),
+                  if (tab == 1) ...[
+                    ListTile(title: Text(_text('Business expenses', 'வணிக செலவுகள்')), trailing: Text(businessTotal.toStringAsFixed(2))),
+                    ListTile(title: Text(_text('Own withdrawals', 'சொந்த செலவு')), trailing: Text(_withdrawalTotal(own).toStringAsFixed(2))),
+                    for (final doc in own) _withdrawalRow(doc),
+                  ],
                 ],
               ),
             );
