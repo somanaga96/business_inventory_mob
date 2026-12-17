@@ -35,6 +35,22 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   List<String> get tabLabels => [_text('Purchase', 'கொள்முதல்'), _text('Expenses', 'செலவு'), _text('Stock loss', 'இருப்பு இழப்பு'), _text('Cumulative', 'மொத்தம்')];
   String get reportName => ['Purchase', 'Expenses', 'Stock loss', 'Cumulative'][tab];
   String? expandedId;
+  late final _withdrawals = FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true);
+
+  double _withdrawalTotal(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) => docs.fold<double>(0, (value, doc) => value + (doc.data()['amount'] as num) / 100);
+
+  List<Widget> _withdrawalSummary(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, double expenses) => [
+    Card(child: Column(children: [
+      ListTile(title: Text(_text('Business expenses', 'வணிக செலவுகள்')), trailing: Text(expenses.toStringAsFixed(2))),
+      ListTile(title: Text(_text('Own withdrawals', 'சொந்த பயன்பாட்டிற்கு எடுத்த பணம்')), trailing: Text(_withdrawalTotal(docs).toStringAsFixed(2))),
+      ListTile(title: Text(_text('Total expenses and withdrawals', 'மொத்த செலவு மற்றும் எடுத்த பணம்')), trailing: Text((expenses + _withdrawalTotal(docs)).toStringAsFixed(2))),
+    ])),
+    if (tab == 1) ...docs.map((doc) {
+      final data = doc.data();
+      final at = (data['at'] as Timestamp).toDate();
+      return Card(child: ListTile(title: Text('${data['reason'] ?? 'Withdrawal'}'), subtitle: Text('${_date(at)} · Own withdrawal · Edit in Cash Flow'), trailing: Text(((data['amount'] as num) / 100).toStringAsFixed(2))));
+    }),
+  ];
 
   bool get _isTamil => widget.language == ProductNameLanguage.tamil;
   String _text(String english, String tamil) => _isTamil ? tamil : english;
@@ -703,7 +719,18 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         final day = DateTime(value.year, value.month, value.day);
         byDate.putIfAbsent(day, () => []).add(doc);
       }
-      return ResponsivePage(
+      return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _withdrawals,
+        builder: (context, withdrawalSnapshot) {
+          final end = DateTime(to.year, to.month, to.day + 1);
+          final start = DateTime(from.year, from.month, from.day);
+          final withdrawals = (withdrawalSnapshot.data?.docs ?? []).where((doc) {
+            final d = doc.data();
+            final at = d['at'];
+            final amount = d['amount'];
+            return d['kind'] == 'Withdraw cash' && at is Timestamp && amount is num && amount > 0 && !at.toDate().isBefore(start) && at.toDate().isBefore(end) && '${d['reason'] ?? ''}'.toLowerCase().contains(query.toLowerCase());
+          }).toList()..sort((a, b) => (b.data()['at'] as Timestamp).compareTo(a.data()['at'] as Timestamp));
+          return ResponsivePage(
         horizontalPaddingFactor: .015,
         children: [
           Text(
@@ -803,7 +830,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 child: CircularProgressIndicator(),
               ),
             ),
-          if (snapshot.hasData && docs.isEmpty)
+          if (snapshot.hasData && docs.isEmpty && (tab != 1 || withdrawals.isEmpty))
             Card(
               child: ListTile(
                 leading: const Icon(Icons.receipt_long_outlined),
@@ -821,6 +848,15 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 ),
               ),
             ),
+          if ((tab == 1 || tab == 3) && snapshot.hasData) ...[
+            if (withdrawalSnapshot.hasError || !withdrawalSnapshot.hasData)
+              const ListTile(title: Text('Withdrawal totals unavailable or loading.'))
+            else ...[
+              if (withdrawalSnapshot.data!.metadata.isFromCache)
+                const Text('Withdrawal totals may be incomplete (cached data).'),
+              ..._withdrawalSummary(withdrawals, _totals(docs)[2]),
+            ],
+          ],
           if (tab == 3 && snapshot.hasData) ..._cumulative(docs),
           if (tab != 3) ...byDate.entries.map((entry) {
             final dailyTotal = entry.value.fold<double>(0, (totalValue, doc) => totalValue + _total(doc.data()));
@@ -847,6 +883,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             );
           }),
         ],
+          );
+        },
       );
     },
   );
