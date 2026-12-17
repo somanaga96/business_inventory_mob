@@ -24,7 +24,8 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
         final d=doc.data();
         final type='${d['type']??d['recordType']??''}'.trim().toLowerCase();
         final at=_cashTime(d['transactionDate'])??_cashTime(d['createdAt']);
-        final total=_cashCents(((d['quantity']??d['purchaseQuantity']) as num? ?? 0)*((d['unitPrice']??d['buyPrice']) as num? ?? 0));
+        final exact = d['purchaseAmountPaise'];
+        final total = exact is num && '${d['type']}'.toLowerCase() == 'purchase' ? exact.round() : _cashCents(((d['quantity']??d['purchaseQuantity']) as num? ?? 0)*((d['unitPrice']??d['buyPrice']) as num? ?? 0));
         final label='${d['productName']??'Transaction'} · ${d['party']??''}';
         if(type=='sale'){
           if(d['initialPaidAmount'] is num){add(at,'Sales receipts',label,_cashCents(d['initialPaidAmount']),doc.id);}
