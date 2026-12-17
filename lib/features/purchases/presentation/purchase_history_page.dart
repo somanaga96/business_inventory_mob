@@ -52,7 +52,10 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       ((d['purchaseQuantity'] ?? d['quantity']) as num?)?.toInt() ?? 0;
   double _price(Map<String, dynamic> d) =>
       ((d['buyPrice'] ?? d['unitPrice']) as num?)?.toDouble() ?? 0;
-  double _total(Map<String, dynamic> d) => _qty(d) * _price(d);
+  double _total(Map<String, dynamic> d) {
+    final exact = d['purchaseAmountPaise'];
+    return _isPurchase(d) && exact is num ? exact / 100 : _qty(d) * _price(d);
+  }
   bool _isPurchase(Map<String, dynamic> d) =>
       '${d['type'] ?? d['recordType'] ?? ''}'.toLowerCase() == 'purchase';
   bool _isDamage(Map<String, dynamic> d) =>
@@ -133,7 +136,12 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                   ChoiceChip(label: const Text('Total amount'), selected: byTotal, onSelected: (_) => setDialogState(() => byTotal = true)),
                 ]),
                 if (purchase && byTotal) ...[
-                  TextField(controller: totalAmount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Total purchase amount (Rs)')),
+                  TextField(controller: totalAmount, onChanged: (_) => setDialogState(() {}), keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Total purchase amount (Rs)')),
+                  Builder(builder: (context) {
+                    final count = int.tryParse(quantity.text) ?? 0;
+                    final amount = double.tryParse(totalAmount.text);
+                    return Text(count > 0 && amount != null && amount.isFinite ? 'Calculated unit cost: ${(amount / count).toStringAsFixed(6)}' : 'Enter quantity and amount');
+                  }),
                 ] else if (purchase || expense)
                   TextField(
                     controller: price,
