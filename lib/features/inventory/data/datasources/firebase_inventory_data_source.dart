@@ -838,6 +838,11 @@ class FirebaseInventoryDataSource {
     final newChange = type == 'Purchase' ? quantity : -quantity;
     await _firestore.runTransaction((transaction) async {
       final snapshot = await transaction.get(inventory);
+      final original = await transaction.get(movement);
+      final data = original.data();
+      if (data == null || data['productId'] != productId || data['type'] != type || (data['change'] as num?)?.toInt() != oldChange) {
+        throw StateError('Movement changed or no longer exists. Reload first.');
+      }
       if (!snapshot.exists) throw StateError('Product no longer exists.');
       final current = (snapshot.data()?['quantity'] as num?)?.toInt() ?? 0;
       final after = current - oldChange + newChange;
@@ -855,6 +860,7 @@ class FirebaseInventoryDataSource {
         'unitPrice': unitPrice,
         if (type == 'Purchase') 'purchaseQuantity': quantity,
         if (type == 'Purchase') 'buyPrice': unitPrice,
+        if (type == 'Purchase') 'purchaseAmountPaise': (quantity * unitPrice * 100).round(),
         'party': party,
         'city': city,
         'note': note,
