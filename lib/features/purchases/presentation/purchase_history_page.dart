@@ -97,9 +97,12 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   ) async {
     final data = doc.data();
     final expense = _isExpense(data);
+    final purchase = _isPurchase(data);
+    bool byTotal = purchase;
+    final totalAmount = TextEditingController(text: _total(data).toStringAsFixed(2));
     final description = TextEditingController(text: _productName(data));
     final quantity = TextEditingController(text: '${_qty(data)}');
-    final price = TextEditingController(text: (expense ? _total(data) : _price(data)).toStringAsFixed(2));
+    final price = TextEditingController(text: expense ? _total(data).toStringAsFixed(2) : _price(data).toString());
     final party = TextEditingController(text: '${data['party'] ?? ''}');
     final city = TextEditingController(text: '${data['city'] ?? ''}');
     final note = TextEditingController(text: '${data['note'] ?? ''}');
@@ -121,10 +124,17 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 ),
                 if (!expense) TextField(
                   controller: quantity,
+                  onChanged: (_) => setDialogState(() {}),
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Quantity'),
                 ),
-                if (_isPurchase(data) || expense)
+                if (purchase) Wrap(spacing: 8, children: [
+                  ChoiceChip(label: const Text('Unit price'), selected: !byTotal, onSelected: (_) => setDialogState(() => byTotal = false)),
+                  ChoiceChip(label: const Text('Total amount'), selected: byTotal, onSelected: (_) => setDialogState(() => byTotal = true)),
+                ]),
+                if (purchase && byTotal) ...[
+                  TextField(controller: totalAmount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Total purchase amount (Rs)')),
+                ] else if (purchase || expense)
                   TextField(
                     controller: price,
                     keyboardType: const TextInputType.numberWithOptions(
@@ -179,7 +189,10 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     );
     if (save == true) {
       final newQuantity = expense ? 1 : int.tryParse(quantity.text) ?? 0;
-      final newPrice = (_isPurchase(data) || expense)
+      final enteredTotal = double.tryParse(totalAmount.text);
+      final newPrice = purchase && byTotal
+          ? (enteredTotal != null && enteredTotal.isFinite && enteredTotal > 0 && enteredTotal <= 1000000000 && newQuantity > 0 ? (enteredTotal * 100).round() / 100 / newQuantity : null)
+          : (purchase || expense)
           ? double.tryParse(price.text)
           : _price(data);
       if (newQuantity <= 0 || newPrice == null || !newPrice.isFinite || newPrice < 0 || (expense && (newPrice <= 0 || description.text.trim().isEmpty))) {
@@ -230,7 +243,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         }
       }
     }
-    for (final controller in [description, quantity, price, party, city, note]) {
+    for (final controller in [description, quantity, price, totalAmount, party, city, note]) {
       controller.dispose();
     }
   }
