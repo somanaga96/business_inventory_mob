@@ -53,7 +53,8 @@ class _CashFlowPageState extends State<CashFlowPage> {
   late final manual = book.collection('entries').snapshots(includeMetadataChanges: true);
   late final transactions = widget.controller.transactions;
   String tab = 'Overview';
-  String period = 'Today';
+  String cumulativeMode = 'Daily';
+  String expenseQuery = '';
   DateTimeRange? range;
   bool busy = false;
   int page = 0;
@@ -197,7 +198,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
       final String ext;
       if(format=='PDF'){
         final pdf=pw.Document();
-        pdf.addPage(pw.MultiPage(maxPages:500,build:(_)=>[pw.Text('Cash Flow - estimated ledger'),pw.TableHelper.fromTextArray(headers:rows.first,data:rows.skip(1).map((r)=>r.map((v)=>v.replaceAll(RegExp(r'[^\x20-\x7E]'),'?')).toList()).toList(),cellStyle:const pw.TextStyle(fontSize:8))]));
+        pdf.addPage(pw.MultiPage(maxPages:500,build:(_)=>[pw.Text('Cash Flow - $tab'),pw.TableHelper.fromTextArray(headers:rows.first,data:rows.skip(1).map((r)=>r.map((v)=>v.replaceAll(RegExp(r'[^\x20-\x7E]'),'?')).toList()).toList(),cellStyle:const pw.TextStyle(fontSize:8))]));
         bytes=await pdf.save();ext='pdf';
       }else if(format=='Excel'){
         final excel=xlsx.Excel.createExcel();
@@ -210,6 +211,92 @@ class _CashFlowPageState extends State<CashFlowPage> {
       await SharePlus.instance.share(ShareParams(files:[XFile.fromData(Uint8List.fromList(bytes),mimeType:format=='PDF'?'application/pdf':format=='Excel'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv')],fileNameOverrides:['cash_flow.$ext']));
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Export failed')));}
   }
+  List<Widget> financialReport(List<QueryDocumentSnapshot<Map<String,dynamic>>> docs, List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs, DateTime from, DateTime until) {
+    const labels = ['Purchase', 'Sales', 'Business expenses', 'Stock loss', 'Own withdrawals'];
+    final groups = <DateTime, List<int>>{};
+    final expenses = <_Movement>[];
+    final totals = List<int>.filled(5, 0);
+    bool inRange(DateTime? at) => at != null && !at.isBefore(from) && at.isBefore(until);
+    void add(DateTime at, int kind, int amount) {
+      final key = cumulativeMode == 'Monthly' && tab == 'Cumulative' ? DateTime(at.year, at.month) : day(at);
+      groups.putIfAbsent(key, () => List<int>.filled(5, 0))[kind] += amount;
+      totals[kind] += amount;
+    }
+    for (final doc in docs) {
+      final d = doc.data();
+      final at = time(d['transactionDate']) ?? time(d['createdAt']);
+      final type = '${d['type'] ?? d['recordType'] ?? ''}'.trim().toLowerCase();
+      final kind = switch (type) {'purchase' => 0, 'sale' => 1, 'expense' => 2, 'damage' || 'stolen' => 3, _ => -1};
+      if (!inRange(at) || kind < 0 || (tab == 'Expenses' && kind != 2)) {
+        continue;
+      }
+      final label = '${d['productName'] ?? 'Expense'}';
+      if (tab == 'Expenses' && !label.toLowerCase().contains(expenseQuery.toLowerCase())) {
+        continue;
+      }
+      final exact = d['purchaseAmountPaise'];
+      final amount = kind == 0 && exact is num ? exact.round() : cents(((d['purchaseQuantity'] ?? d['quantity']) as num? ?? 0) * ((d['buyPrice'] ?? d['unitPrice']) as num? ?? 0));
+      final recordedAt = at!;
+      add(recordedAt, kind, amount);
+      if (kind == 2) {
+        expenses.add((at: recordedAt, kind: 'Expenses', label: label, amount: -amount, sourceId: doc.id));
+      }
+    }
+    for (final doc in manualDocs) {
+      final d = doc.data();
+      final at = time(d['at']);
+      final amount = d['amount'];
+      final label = '${d['reason'] ?? 'Withdrawal'}';
+      if (d['kind'] != 'Withdraw cash' || !inRange(at) || amount is! num || amount <= 0 || (tab == 'Expenses' && !label.toLowerCase().contains(expenseQuery.toLowerCase()))) {
+        continue;
+      }
+      final recordedAt = at!;
+      add(recordedAt, 4, amount.round());
+      expenses.add((at: recordedAt, kind: 'Withdraw cash', label: label, amount: -amount.round(), sourceId: doc.id));
+    }
+    final dates = groups.keys.toList()..sort((a,b) => b.compareTo(a));
+    expenses.sort((a,b) => b.at.compareTo(a.at));
+    final expenseTab = tab == 'Expenses';
+    final rows = expenseTab
+        ? <List<String>>[['Date','Type','Description','Amount'], for (final e in expenses) [date(e.at), e.kind, e.label, money(-e.amount)], ['Total','','',money(totals[2]+totals[4])]]
+        : <List<String>>[['Date',...labels], for (final d in dates) [date(d), ...groups[d]!.map(money)], ['Total',...totals.map(money)]];
+    final deductions = [totals[0], totals[2], totals[3], totals[4]];
+    return [
+      const Text('Financial activity for the selected dates, independent of cash tracking start. Sales include credit.'),
+      if (expenseTab) TextField(onChanged: (value) => setState(() => expenseQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search expenses or withdrawals')),
+      Card(child: Column(children: [
+        for (final i in (expenseTab ? [2,4] : [0,1,2,3,4])) metric(labels[i], totals[i]),
+        metric('Expenses + withdrawals', totals[2]+totals[4]),
+      ])),
+      if (!expenseTab) Wrap(spacing: 6, children: [
+        for (final mode in ['Daily','Monthly','Table','Bar','Pie']) ChoiceChip(label: Text(mode), selected: cumulativeMode == mode, onSelected: (_) => setState(() => cumulativeMode = mode)),
+      ]),
+      if (expenseTab || cumulativeMode == 'Daily' || cumulativeMode == 'Monthly')
+        for (final d in dates) Card(child: ExpansionTile(
+          key: PageStorageKey('financial-$tab-$cumulativeMode-$d'),
+          title: Text(!expenseTab && cumulativeMode == 'Monthly' ? '${d.month}/${d.year}' : date(d)),
+          subtitle: expenseTab ? Text(money(groups[d]![2]+groups[d]![4])) : null,
+          children: [
+            for (final i in (expenseTab ? [2,4] : [0,1,2,3,4])) metric(labels[i], groups[d]![i]),
+            if (expenseTab) for (final e in expenses.where((e) => day(e.at) == d)) movementTile(e),
+          ],
+        )),
+      if (!expenseTab && cumulativeMode == 'Table') SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: [const DataColumn(label: Text('Date')), for (final label in labels) DataColumn(label: Text(label), numeric: true)], rows: [for (final d in dates) DataRow(cells: [DataCell(Text(date(d))), for (final value in groups[d]!) DataCell(Text(money(value)))])])),
+      if (!expenseTab && cumulativeMode == 'Bar') ...[
+        for (var i = 0; i < labels.length; i++) ...[
+          metric(labels[i], totals[i]),
+          LinearProgressIndicator(value: totals.reduce(math.max) > 0 ? (totals[i] / totals.reduce(math.max)).clamp(0.0,1.0).toDouble() : 0.0, color: Colors.primaries[i]),
+        ],
+      ],
+      if (!expenseTab && cumulativeMode == 'Pie') ...[
+        const Text('Purchase, expenses, stock loss and withdrawals (not cash outflow)'),
+        _CashGraph(values: deductions.map((v) => v.toDouble()).toList(), mode: 'Pie'),
+        for (var i = 0; i < deductions.length; i++) ListTile(leading: Icon(Icons.circle, color: Colors.primaries[i]), title: Text(labels[[0,2,3,4][i]]), trailing: Text(money(deductions[i]))),
+      ],
+      OutlinedButton.icon(onPressed: () => export(rows), icon: const Icon(Icons.download), label: const Text('Export PDF / Excel / CSV')),
+    ];
+  }
+
   Widget metric(String label,int value)=>ListTile(dense:true,title:Text(label),trailing:Text(money(value),style:const TextStyle(fontWeight:FontWeight.bold)));
   @override
   Widget build(BuildContext context)=>StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:settings,builder:(context,config){
@@ -229,8 +316,9 @@ class _CashFlowPageState extends State<CashFlowPage> {
       final entries = ledger.entries, checks = ledger.checks;
       final incomplete = ledger.incomplete, balance = ledger.balance;
       final trackingDay=day(start);
-      final isToday=period=='Today';
-      final requestedFrom=isToday?day(now):(range?.start??trackingDay),end=isToday?day(now):(range?.end??day(now));
+      final isToday=range == null || (day(range!.start) == day(now) && day(range!.end) == day(now));
+      final requestedFrom=range?.start??day(now),end=range?.end??day(now);
+      final reporting = tab == 'Expenses' || tab == 'Cumulative';
       final unavailable=end.isBefore(trackingDay);
       final from=requestedFrom.isBefore(trackingDay)?trackingDay:requestedFrom;
       final until=DateTime(end.year,end.month,end.day+1);
@@ -256,22 +344,16 @@ class _CashFlowPageState extends State<CashFlowPage> {
         const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
         if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
-        Wrap(spacing:8,runSpacing:8,children:[
-          ChoiceChip(
-            label:const Text('Today'),
-            selected:isToday,
-            onSelected:(_)=>setState((){period='Today';page=0;}),
-          ),
-          ChoiceChip(
-            label:const Text('Overall'),
-            selected:!isToday,
-            onSelected:(_)=>setState((){period='Overall';page=0;}),
-          ),
-        ]),
-        if(!isToday)OutlinedButton.icon(icon:const Icon(Icons.calendar_today),label:Text('${date(requestedFrom)} - ${date(end)}'),onPressed:()async{final picked=await showDateRangePicker(context:context,firstDate:trackingDay,lastDate:day(now),initialDateRange:DateTimeRange(start:requestedFrom,end:end));if(picked!=null&&mounted)setState((){range=picked;page=0;});}),
-        Text(isToday?'Today: ${date(now)}':'Overall: ${date(requestedFrom)} - ${date(end)}'),
-        if(unavailable) const Text('Cash tracking was not active during this period.'),
-        Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState(()=>tab=name))]),
+        OutlinedButton.icon(icon: const Icon(Icons.calendar_today), label: Text('${date(requestedFrom)} - ${date(end)}'), onPressed: () async {
+          final earliest = DateTime(2020);
+          final picked = await showDateRangePicker(context: context, firstDate: earliest, lastDate: day(now), initialDateRange: DateTimeRange(start: requestedFrom, end: end));
+          if (picked != null && mounted) {
+            setState(() { range = picked; page = 0; });
+          }
+        }),
+        if(unavailable && !reporting) const Text('Cash tracking was not active during this period.'),
+        Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Cumulative'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;}))]),
+        if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until),
         if(!unavailable && tab=='Overview')...[
           Card(child:Column(children:[metric(isToday?'Opening balance today':'Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),if(isToday)metric('Today alone cash in hand',incoming-outgoing),metric(isToday?'Cash in hand today':'Cash in hand overall',running)])),
           Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
@@ -290,7 +372,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           for(final e in categories.entries)metric(e.key,e.value),
           SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(columns:const [DataColumn(label:Text('Date')),DataColumn(label:Text('In')),DataColumn(label:Text('Out')),DataColumn(label:Text('Closing'))],rows:[for(final e in daily.entries)DataRow(cells:[DataCell(Text(date(e.key))),DataCell(Text(money(e.value.inc))),DataCell(Text(money(e.value.out))),DataCell(Text(money(e.value.close)))])])),
         ],
-        if(!unavailable) OutlinedButton.icon(onPressed:()=>export(rows),icon:const Icon(Icons.download),label:const Text('Export PDF / Excel / CSV')),
+        if(!unavailable && !reporting) OutlinedButton.icon(onPressed:()=>export(rows),icon:const Icon(Icons.download),label:const Text('Export PDF / Excel / CSV')),
       ]);
     }));
   });
