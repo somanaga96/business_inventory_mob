@@ -22,6 +22,18 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   DateTime from = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime to = DateTime.now();
   String query = '';
+  int tab = 0;
+  String cumulativeMode = 'Daily';
+  final searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  List<String> get tabLabels => [_text('Purchase', 'கொள்முதல்'), _text('Expenses', 'செலவு'), _text('Stock loss', 'இருப்பு இழப்பு'), _text('Cumulative', 'மொத்தம்')];
+  String get reportName => ['Purchase', 'Expenses', 'Stock loss', 'Cumulative'][tab];
   String? expandedId;
 
   bool get _isTamil => widget.language == ProductNameLanguage.tamil;
@@ -62,12 +74,17 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       '${d['type'] ?? d['recordType'] ?? ''}'.toLowerCase() == 'damage';
   bool _isExpense(Map<String, dynamic> d) =>
       '${d['type'] ?? d['recordType'] ?? ''}'.toLowerCase() == 'expense';
-  bool _isPurchaseOrDamage(Map<String, dynamic> d) =>
-      _isPurchase(d) || _isDamage(d) || _isExpense(d);
+  bool _isStolen(Map<String, dynamic> d) => '${d['type'] ?? ''}'.toLowerCase() == 'stolen';
+  bool _isSale(Map<String, dynamic> d) => '${d['type'] ?? ''}'.toLowerCase() == 'sale';
+  bool _isLoss(Map<String, dynamic> d) => _isDamage(d) || _isStolen(d);
+  int _kind(Map<String, dynamic> d) => _isPurchase(d) ? 0 : _isSale(d) ? 1 : _isExpense(d) ? 2 : _isLoss(d) ? 3 : -1;
+  bool _matchesTab(Map<String, dynamic> d) => tab == 0 ? _isPurchase(d) : tab == 1 ? _isExpense(d) : tab == 2 ? _isLoss(d) : _kind(d) >= 0;
 
   String _movementLabel(Map<String, dynamic> d) => _isExpense(d)
       ? _text('Expense', 'செலவு')
-      : _isDamage(d)
+      : _isSale(d)
+      ? _text('Sale', 'விற்பனை')
+      : _isLoss(d)
       ? _text('Damage / loss', 'சேதம் / இழப்பு')
       : _text('Purchase', 'கொள்முதல்');
   String _short(String value, int maxLength) => value.length <= maxLength
@@ -316,7 +333,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     );
     bytes.addAll(
       g.text(
-        'Purchase & damage summary',
+        '$reportName summary',
         styles: ThermalReceiptPrinter.centerStyle,
       ),
     );
@@ -386,7 +403,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     bytes.addAll(g.hr());
     bytes.addAll(
       g.text(
-        'TOTAL PURCHASE: Rs ${sum.toStringAsFixed(2)}',
+        'TOTAL: Rs ${sum.toStringAsFixed(2)}',
         styles: ThermalReceiptPrinter.rightBoldStyle,
       ),
     );
@@ -482,7 +499,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       pw.MultiPage(
         build: (_) => [
           pw.Text(
-            'Purchase history: ${_date(from)} to ${_date(to)}',
+            '$reportName history: ${_date(from)} to ${_date(to)}',
             style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 12),
@@ -583,6 +600,82 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     ]);
   }
 
+  List<double> _totals(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final values = List<double>.filled(4, 0);
+    for (final doc in docs) {
+      final d = doc.data();
+      final kind = _kind(d);
+      if (kind >= 0) {
+        values[kind] += _total(d);
+      }
+    }
+    return values;
+  }
+
+  List<String> get _metricLabels => [_text('Purchase', 'கொள்முதல்'), _text('Sales', 'விற்பனை'), _text('Expenses', 'செலவு'), _text('Stock loss', 'இருப்பு இழப்பு')];
+  List<MaterialColor> get _metricColors => [Colors.blue, Colors.green, Colors.red, Colors.orange];
+
+  List<Widget> _cumulative(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final totals = _totals(docs);
+    final groups = <DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+    for (final doc in docs) {
+      final date = _when(doc.data());
+      if (date == null) {
+        continue;
+      }
+      final key = DateTime(date.year, date.month, cumulativeMode == 'Monthly' ? 1 : date.day);
+      groups.putIfAbsent(key, () => []).add(doc);
+    }
+    final dates = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    final maxValue = totals.fold<double>(0, (largest, value) => value > largest ? value : largest);
+    final deductionTotal = totals[0] + totals[2] + totals[3];
+    return [
+      Text(_text('Sales include credit; these totals are not cash flow or profit.', 'விற்பனையில் கடன் விற்பனையும் அடங்கும். இது பண இருப்பு அல்லது லாபம் அல்ல.')),
+      for (var i = 0; i < 4; i += 2)
+        Row(children: [
+          for (var j = i; j < i + 2; j++)
+            Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_metricLabels[j]),
+              Text(totals[j].toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            ])))),
+        ]),
+      Wrap(spacing: 6, children: [
+        for (final mode in ['Daily', 'Monthly', 'Table', 'Bar', 'Pie'])
+          ChoiceChip(label: Text(mode), selected: cumulativeMode == mode, onSelected: (_) => setState(() => cumulativeMode = mode)),
+      ]),
+      if (cumulativeMode == 'Daily' || cumulativeMode == 'Monthly')
+        for (final date in dates)
+          Card(child: ExpansionTile(key: PageStorageKey('cumulative-$cumulativeMode-$date'), title: Text(cumulativeMode == 'Monthly' ? '${date.month}/${date.year}' : _date(date)), children: [
+            for (var i = 0; i < 4; i++)
+              ListTile(title: Text(_metricLabels[i]), trailing: Text(_totals(groups[date]!)[i].toStringAsFixed(2))),
+          ])),
+      if (cumulativeMode == 'Table')
+        SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: [
+          const DataColumn(label: Text('Date')),
+          for (final label in _metricLabels) DataColumn(label: Text(label), numeric: true),
+        ], rows: [
+          for (final date in dates) DataRow(cells: [
+            DataCell(Text(_date(date))),
+            for (final value in _totals(groups[date]!)) DataCell(Text(value.toStringAsFixed(2))),
+          ]),
+          DataRow(cells: [const DataCell(Text('Total')), for (final value in totals) DataCell(Text(value.toStringAsFixed(2)))]),
+        ])),
+      if (cumulativeMode == 'Bar')
+        for (var i = 0; i < 4; i++)
+          Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${_metricLabels[i]}: ${totals[i].toStringAsFixed(2)}'),
+            LinearProgressIndicator(value: maxValue > 0 ? (totals[i] / maxValue).clamp(0.0, 1.0).toDouble() : 0, color: _metricColors[i], minHeight: 18),
+          ])),
+      if (cumulativeMode == 'Pie') ...[
+        const Text('Purchase, expenses and stock loss distribution (not cash outflow)'),
+        if (deductionTotal > 0)
+          SizedBox(height: 180, child: CustomPaint(painter: _HistoryPie([totals[0], totals[2], totals[3]], [_metricColors[0], _metricColors[2], _metricColors[3]]), child: const SizedBox.expand())),
+        for (final i in [0, 2, 3])
+          ListTile(leading: Icon(Icons.circle, color: _metricColors[i]), title: Text(_metricLabels[i]), trailing: Text('${deductionTotal > 0 ? (totals[i] / deductionTotal * 100).toStringAsFixed(1) : "0"}%')),
+      ],
+    ];
+  }
+
   @override
   Widget build(
     BuildContext context,
@@ -595,7 +688,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             final search =
                 '${d['productName'] ?? ''} ${d['party'] ?? ''} ${d['note'] ?? ''}'
                     .toLowerCase();
-            return _isPurchaseOrDamage(d) &&
+            return _matchesTab(d) &&
                 search.contains(query.toLowerCase());
           }).toList()..sort(
             (a, b) => (_when(b.data()) ?? DateTime(0)).compareTo(
@@ -614,10 +707,14 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         horizontalPaddingFactor: .015,
         children: [
           Text(
-            _text('Purchase & damage history', 'கொள்முதல் மற்றும் சேத வரலாறு'),
+            _text('Transaction history', 'பரிவர்த்தனை வரலாறு'),
             style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (var i = 0; i < tabLabels.length; i++)
+              ChoiceChip(label: Text(tabLabels[i]), selected: tab == i, onSelected: (_) => setState(() { tab = i; expandedId = null; query = ''; searchController.clear(); })),
+          ]),
           const SizedBox(height: 18),
           Row(
             children: [
@@ -659,7 +756,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             ],
           ),
           const SizedBox(height: 14),
-          TextField(
+          if (tab != 3) TextField(
+            controller: searchController,
             onChanged: (v) => setState(() => query = v),
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search),
@@ -671,7 +769,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             ),
           ),
           const SizedBox(height: 14),
-          Card(
+          if (tab != 3) Card(
             child: ListTile(
               leading: const Icon(Icons.shopping_bag_outlined, color: primary),
               title: Text(
@@ -711,8 +809,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 leading: const Icon(Icons.receipt_long_outlined),
                 title: Text(
                   _text(
-                    'No purchases or damage in this date range',
-                    'இந்த தேதி வரம்பில் கொள்முதல் அல்லது சேதப் பதிவுகள் இல்லை',
+                    'No matching transactions in this date range',
+                    'இந்த தேதி வரம்பில் பதிவுகள் இல்லை',
                   ),
                 ),
                 subtitle: Text(
@@ -723,12 +821,13 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 ),
               ),
             ),
-          ...byDate.entries.map((entry) {
+          if (tab == 3 && snapshot.hasData) ..._cumulative(docs),
+          if (tab != 3) ...byDate.entries.map((entry) {
             final dailyTotal = entry.value.fold<double>(0, (totalValue, doc) => totalValue + _total(doc.data()));
             return Card(
               clipBehavior: Clip.antiAlias,
               child: ExpansionTile(
-                key: PageStorageKey('purchase-history-${entry.key.toIso8601String()}'),
+                key: PageStorageKey('purchase-history-$tab-${entry.key.toIso8601String()}'),
                 initiallyExpanded: false,
                 title: Text(_date(entry.key), style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text('${entry.value.length} ${_text('transactions', 'பதிவுகள்')}'),
@@ -753,3 +852,24 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   );
 }
 
+
+class _HistoryPie extends CustomPainter {
+  _HistoryPie(this.values, this.colors);
+  final List<double> values;
+  final List<Color> colors;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final total = values.fold<double>(0, (value, item) => value + item);
+    if (total <= 0) { return; }
+    final radius = (size.width < size.height ? size.width : size.height) / 2;
+    final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: radius);
+    double start = -1.5707963267948966;
+    for (var i = 0; i < values.length; i++) {
+      final sweep = values[i] / total * 6.283185307179586;
+      canvas.drawArc(rect, start, sweep, true, Paint()..color = colors[i]);
+      start += sweep;
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _HistoryPie oldDelegate) => true;
+}
