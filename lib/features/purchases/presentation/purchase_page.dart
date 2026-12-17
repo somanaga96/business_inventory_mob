@@ -265,12 +265,18 @@ class _PurchasePageState extends State<PurchasePage> {
                   language: widget.language,
                   labelText: _text('Product', 'பொருள்'),
                   hintText: _text('Search product or number', 'பொருள் அல்லது எண் தேடுக'),
-                  subtitle: (product) => _text(
-                    '${product.quantity} available',
-                    '${product.quantity} இருப்பு',
-                  ),
+                  subtitle: (product) {
+                    final stock = _text(
+                      '${product.quantity} available',
+                      '${product.quantity} இருப்பு',
+                    );
+                    final tray = product.trayLabelFor(product.quantity);
+                    return tray == null ? stock : '$stock\n$tray';
+                  },
                   onSelected: (product) => setState(() => selected = product),
                 ),
+                if (selectedValue?.unitsPerTray != null)
+                  Text(selectedValue!.trayLabelFor(selectedValue.quantity)!),
                 const SizedBox(height: 14),
                 TextField(
                   controller: quantity,
