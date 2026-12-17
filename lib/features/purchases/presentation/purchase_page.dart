@@ -27,6 +27,18 @@ class _PurchasePageState extends State<PurchasePage> {
   String type = 'Purchase';
   final quantity = TextEditingController();
   final price = TextEditingController();
+  final totalPrice = TextEditingController();
+  bool byTotal = false;
+
+  double? get enteredTotal => double.tryParse(totalPrice.text);
+  double? get calculatedUnitPrice {
+    final count = int.tryParse(quantity.text) ?? 0;
+    final total = enteredTotal;
+    if (count <= 0 || total == null || !total.isFinite || total <= 0 || total > 1000000000) {
+      return null;
+    }
+    return (total * 100).round() / 100 / count;
+  }
   final party = TextEditingController();
   final city = TextEditingController();
   final note = TextEditingController();
@@ -64,6 +76,7 @@ class _PurchasePageState extends State<PurchasePage> {
   void dispose() {
     quantity.dispose();
     price.dispose();
+    totalPrice.dispose();
     party.dispose();
     city.dispose();
     note.dispose();
@@ -101,13 +114,16 @@ class _PurchasePageState extends State<PurchasePage> {
     // loss does not require entering a purchase price.
     final unitPrice = type == 'Damage' || type == 'Stolen'
         ? (selected?.cost ?? 0)
-        : double.tryParse(price.text);
+        : type == 'Purchase' && byTotal
+            ? calculatedUnitPrice
+            : double.tryParse(price.text);
     final currentProduct = selected == null
         ? null
         : widget.products.where((p) => p.id == selected!.id).firstOrNull;
     if (currentProduct == null ||
         amount <= 0 ||
         unitPrice == null ||
+        !unitPrice.isFinite ||
         unitPrice <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(type == 'Damage' || type == 'Stolen'
@@ -148,6 +164,7 @@ class _PurchasePageState extends State<PurchasePage> {
           selected = null;
           quantity.clear();
           price.clear();
+          totalPrice.clear();
           note.clear();
           party.clear();
           city.clear();
@@ -257,6 +274,7 @@ class _PurchasePageState extends State<PurchasePage> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: quantity,
+                  onChanged: (_) => setState(() {}),
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: _isTamil
@@ -266,7 +284,20 @@ class _PurchasePageState extends State<PurchasePage> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                if (type != 'Damage' && type != 'Stolen') TextField(
+                if (type == 'Purchase') ...[
+                  Text(_text('Calculation method', 'கணக்கிடும் முறை')),
+                  Wrap(spacing: 8, children: [
+                    ChoiceChip(label: Text(_text('Unit price', 'தனி விலை')), selected: !byTotal, onSelected: saving ? null : (_) => setState(() => byTotal = false)),
+                    ChoiceChip(label: Text(_text('Total amount', 'மொத்த தொகை')), selected: byTotal, onSelected: saving ? null : (_) => setState(() => byTotal = true)),
+                  ]),
+                  const SizedBox(height: 14),
+                ],
+                if (type == 'Purchase' && byTotal) ...[
+                  TextField(controller: totalPrice, onChanged: (_) => setState(() {}), keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: _text('Total purchase amount *', 'மொத்த கொள்முதல் தொகை *'), prefixText: '₹ ', border: const OutlineInputBorder())),
+                  const SizedBox(height: 8),
+                  Text('Calculated unit cost: ${calculatedUnitPrice?.toStringAsFixed(6) ?? "—"}'),
+                  Text('Purchase total: Rs ${calculatedUnitPrice == null ? "—" : enteredTotal!.toStringAsFixed(2)}'),
+                ] else if (type != 'Damage' && type != 'Stolen') TextField(
                   controller: price,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
