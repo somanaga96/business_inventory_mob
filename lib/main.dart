@@ -5,6 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'core/theme/app_theme.dart';
@@ -69,9 +71,30 @@ class _InventoryProAppState extends State<InventoryProApp> {
     _restoreSession();
   }
 
+  Future<void> _setScreenSecurity(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    await const MethodChannel('inventory/screen_security')
+        .invokeMethod<void>('setSecure', {'enabled': enabled});
+  }
+
   Future<void> _restoreSession() async {
     final savedDarkTheme = await AppSession.readDarkTheme();
     final username = await AppSession.readUsername();
+    try {
+      await _setScreenSecurity(username == 'sales2');
+    } on PlatformException {
+      if (mounted) {
+        setState(() => sessionReady = true);
+      }
+      return;
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => sessionReady = true);
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() {
       themeMode = savedDarkTheme == true ? ThemeMode.dark : ThemeMode.light;
@@ -86,6 +109,16 @@ class _InventoryProAppState extends State<InventoryProApp> {
   }
 
   Future<void> _login(AppUser user) async {
+    try {
+      await _setScreenSecurity(user.role == UserRole.sales2);
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
     setState(() => currentUser = user);
     await AppSession.saveUsername(user.username);
   }
@@ -93,6 +126,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
   Future<void> _logout() async {
     setState(() => currentUser = null);
     await AppSession.clear();
+    await _setScreenSecurity(false);
   }
 
   void toggleTheme() {
