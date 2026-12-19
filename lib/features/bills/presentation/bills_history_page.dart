@@ -1226,9 +1226,28 @@ class _BillsHistoryState extends State<BillsHistory> {
                 tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                 title: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Text(customerName.isEmpty ? 'Customer not specified' : customerName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          customerName.isEmpty ? 'Customer not specified' : customerName,
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          orderTime,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: Text('Rs ${total.toStringAsFixed(2)}', textAlign: TextAlign.end, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                  Text('Rs ${total.toStringAsFixed(2)}', textAlign: TextAlign.end, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                 ]),
                 subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const SizedBox(height: 4),
@@ -1243,13 +1262,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                 expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Divider(),
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Order time', style: Theme.of(context).textTheme.bodySmall),
-                      Text(orderTime),
-                    ])),
-                    Expanded(child: amount('Order total', total, null)),
-                  ]),
+                  amount('Order total', total, null),
                   const SizedBox(height: 12),
                   Row(children: [
                     Expanded(child: amount('Paid amount', paid, Colors.green)),
