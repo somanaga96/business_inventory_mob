@@ -344,13 +344,55 @@ class _CashFlowPageState extends State<CashFlowPage> {
         const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
         if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
-        OutlinedButton.icon(icon: const Icon(Icons.calendar_today), label: Text('${date(requestedFrom)} - ${date(end)}'), onPressed: () async {
-          final earliest = DateTime(2020);
-          final picked = await showDateRangePicker(context: context, firstDate: earliest, lastDate: day(now), initialDateRange: DateTimeRange(start: requestedFrom, end: end));
-          if (picked != null && mounted) {
-            setState(() { range = picked; page = 0; });
-          }
-        }),
+        Row(children: [
+          IconButton(
+            tooltip: 'Previous day',
+            icon: const Icon(Icons.chevron_left),
+            onPressed: requestedFrom.isAfter(DateTime(2020)) ? () {
+              setState(() {
+                range = DateTimeRange(
+                  start: DateTime(requestedFrom.year, requestedFrom.month, requestedFrom.day - 1),
+                  end: DateTime(end.year, end.month, end.day - 1),
+                );
+                page = 0;
+                expandedMovement = null;
+              });
+            } : null,
+          ),
+          Expanded(child: OutlinedButton.icon(
+            icon: const Icon(Icons.calendar_today),
+            label: FittedBox(fit: BoxFit.scaleDown, child: Text('${date(requestedFrom)} - ${date(end)}')),
+            onPressed: () async {
+              final picked = await showDateRangePicker(
+                context: context,
+                firstDate: DateTime(2020),
+                lastDate: day(now),
+                initialDateRange: DateTimeRange(start: requestedFrom, end: end),
+              );
+              if (picked != null && mounted) {
+                setState(() {
+                  range = picked;
+                  page = 0;
+                  expandedMovement = null;
+                });
+              }
+            },
+          )),
+          IconButton(
+            tooltip: 'Next day',
+            icon: const Icon(Icons.chevron_right),
+            onPressed: end.isBefore(day(now)) ? () {
+              setState(() {
+                range = DateTimeRange(
+                  start: DateTime(requestedFrom.year, requestedFrom.month, requestedFrom.day + 1),
+                  end: DateTime(end.year, end.month, end.day + 1),
+                );
+                page = 0;
+                expandedMovement = null;
+              });
+            } : null,
+          ),
+        ]),
         if(unavailable && !reporting) const Text('Cash tracking was not active during this period.'),
         Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Cumulative'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;}))]),
         if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until),
