@@ -44,6 +44,26 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
   final reports = FirebaseFirestore.instance.collection('driverDailyReports');
   DateTime selected = DateTime.now();
   bool busy = false;
+  Timer? dayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.admin) {
+      dayTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!today && mounted) {
+          setState(() => selected = DateTime.now());
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    dayTimer?.cancel();
+    super.dispose();
+  }
+
   String get key => '${_date(selected)}_sales2';
   bool get today => _date(selected) == _date(DateTime.now());
 
@@ -62,6 +82,10 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
   }
 
   Future<void> edit(Map<String, dynamic>? old) async {
+    if (widget.admin || !today) {
+      return;
+    }
+    final reportDate = _date(selected);
     Map<String, dynamic>? initial = old;
     if (old == null) {
       setState(() => busy = true);
@@ -86,6 +110,10 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
     if (result == null || !mounted) {
       return;
     }
+    if (!today || _date(selected) != reportDate) {
+      message('The business date changed. Open today’s report again.');
+      return;
+    }
     await save(old, 'Submitted', '', values: result);
   }
 
@@ -94,6 +122,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
     if (busy) {
       return;
     }
+    final reportDate = _date(selected);
     final ref = reports.doc(key);
     final event = ref.collection('events').doc();
     setState(() => busy = true);
@@ -106,14 +135,14 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
         }
         final previous = current?['status'];
         final allowed = status == 'Submitted'
-            ? !widget.admin && ((current == null && today) || previous == 'Rejected')
+            ? !widget.admin && reportDate == _date(DateTime.now()) && (current == null || previous == 'Rejected')
             : widget.admin && ((previous == 'Submitted' && ['Approved', 'Rejected'].contains(status)) ||
                 (previous == 'Approved' && status == 'Rejected'));
         if (!allowed) {
           throw StateError('Invalid status transition.');
         }
         final next = <String, dynamic>{
-          ...?current, ...?values, 'date': _date(selected), 'driverId': 'sales2',
+          ...?current, ...?values, 'date': reportDate, 'driverId': 'sales2',
           'status': status, 'reason': reason,
           'version': _value(current ?? {}, 'version') + 1,
           'revision': _value(current ?? {}, 'revision') + (status == 'Submitted' ? 1 : 0),
@@ -281,12 +310,13 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
   @override
   Widget build(BuildContext context) => Column(children: [
     Padding(padding: const EdgeInsets.all(12), child: Row(children: [
-      IconButton(onPressed: busy ? null : () => setState(() => selected = DateTime(selected.year, selected.month, selected.day - 1)), icon: const Icon(Icons.chevron_left)),
-      Expanded(child: OutlinedButton.icon(onPressed: busy ? null : chooseDate, icon: const Icon(Icons.calendar_today), label: Text(_date(selected)))),
-      IconButton(onPressed: busy || today ? null : () => setState(() => selected = DateTime(selected.year, selected.month, selected.day + 1)), icon: const Icon(Icons.chevron_right)),
+      if (widget.admin) IconButton(onPressed: busy ? null : () => setState(() => selected = DateTime(selected.year, selected.month, selected.day - 1)), icon: const Icon(Icons.chevron_left)),
+      Expanded(child: OutlinedButton.icon(onPressed: busy || !widget.admin ? null : chooseDate, icon: const Icon(Icons.calendar_today), label: Text(_date(selected)))),
+      if (widget.admin) IconButton(onPressed: busy || today ? null : () => setState(() => selected = DateTime(selected.year, selected.month, selected.day + 1)), icon: const Icon(Icons.chevron_right)),
     ])),
     Expanded(child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: reports.doc(key).snapshots(),
+      key: ValueKey(key),
+      stream: reports.doc(key).snapshots(includeMetadataChanges: true),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Text('Unable to load report: ${snapshot.error}');
@@ -310,7 +340,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
           for (final k in ['expenses', 'cashIn', 'cashOut', 'closing']) ListTile(title: Text(k), trailing: Text(_money(_value(totals, k)))),
           Text('Counted minus expected: ${_money(_value(data, 'counted') - _value(totals, 'closing'))}'),
           Text('Notes: ${data['notes'] ?? ''}'),
-          if (!widget.admin && data['status'] == 'Rejected') FilledButton(onPressed: busy ? null : () => edit(data), child: const Text('Correct and resubmit')),
+          if (!widget.admin && today && data['status'] == 'Rejected') FilledButton(onPressed: busy ? null : () => edit(data), child: const Text('Correct and resubmit')),
           if (widget.admin) FilledButton(onPressed: busy ? null : () => review(data), child: const Text('Compare with live app records')),
           if (widget.admin && data['comparison'] is Map) OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _Comparison(data: data, app: Map<String,dynamic>.from(data['comparison'] as Map), actionable: false))), child: const Text('View approved comparison snapshot')),
           if (widget.admin && data['status'] == 'Approved') OutlinedButton(onPressed: busy ? null : () async {
