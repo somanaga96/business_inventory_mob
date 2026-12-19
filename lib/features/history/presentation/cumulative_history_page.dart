@@ -113,17 +113,17 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
       final products = <String, ({int quantity, double value})>{};
       for (final items in grouped.values) { for (final e in items.entries) { final old = products[e.key]; products[e.key] = (quantity: (old?.quantity ?? 0) + e.value.quantity, value: (old?.value ?? 0) + e.value.value); } }
       final useQuantity = quantityMetric || !widget.showAmounts;
-      final ranked = products.entries.where((e) => e.key.toLowerCase().contains(search.trim().toLowerCase())).toList()..sort((a,b) => useQuantity ? b.value.quantity.compareTo(a.value.quantity) : b.value.value.compareTo(a.value.value));
+      final ranked = products.entries.where((e) => e.key.toLowerCase().contains(search.trim().toLowerCase())).toList()..sort((a,b) => useQuantity ? (b.value.quantity / (traySizes[b.key] ?? 1)).compareTo(a.value.quantity / (traySizes[a.key] ?? 1)) : b.value.value.compareTo(a.value.value));
       final pageCount = math.max(1, (ranked.length / 25).ceil());
       final currentPage = page.clamp(0, pageCount - 1).toInt();
       final daily = <String,double>{for (final d in dates.reversed) d: grouped[d]!.values.fold<double>(0, (v,e) => v + (useQuantity ? e.quantity : e.value))};
-      final productValues = <String,double>{for (final e in ranked) e.key: useQuantity ? e.value.quantity.toDouble() : e.value.value};
+      final productValues = <String,double>{for (final e in ranked) e.key: useQuantity ? e.value.quantity / (traySizes[e.key] ?? 1) : e.value.value};
       final period = widget.todayOnly ? 'Today' : '${month.month}/${month.year}';
       final rows = <List<String>>[['Date','Product','Quantity (units)','Tray quantity',if (widget.showAmounts) 'Sales amount'], for (final d in dates) for (final e in grouped[d]!.entries) if (e.key.toLowerCase().contains(search.trim().toLowerCase())) [d,e.key,e.value.quantity.toString(),if (traySizes.containsKey(e.key)) quantityLabel(e.value.quantity, traySizes[e.key]) else '',if (widget.showAmounts) e.value.value.toStringAsFixed(2)]];
       return ResponsivePage(children: [
         const Text('Sales order cumulative', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
-        const Text('Daily totals grouped by product. Charts use individual units; tables show trays where applicable.', style: TextStyle(color: Color(0xFF8493AD))),
+        const Text('Daily totals grouped by product. Product charts and tables use trays where applicable. Daily trend uses total individual units.', style: TextStyle(color: Color(0xFF8493AD))),
         if (widget.todayOnly)
           ListTile(leading: const Icon(Icons.today), title: Text('Today - ${today.day.toString().padLeft(2, '0')}/${today.month.toString().padLeft(2, '0')}/${today.year}'))
         else Row(children: [
@@ -151,7 +151,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
         if (widget.showAmounts && !widget.todayOnly) ...[
           Wrap(spacing: 6, children: [for (final mode in ['Daily','Table','Bar','Pie','Trend']) ChoiceChip(label: Text(mode), selected: view == mode, onSelected: (_) => setState(() { view = mode; page = 0; }))]),
           if (view != 'Daily') ...[
-            Wrap(spacing: 6, children: [for (final qty in [false,true]) ChoiceChip(label: Text(qty ? 'Quantity' : 'Sales value'), selected: quantityMetric == qty, onSelected: (_) => setState(() { quantityMetric = qty; page = 0; }))]),
+            Wrap(spacing: 6, children: [for (final qty in [false,true]) ChoiceChip(label: Text(qty ? 'Qty / trays' : 'Sales value'), selected: quantityMetric == qty, onSelected: (_) => setState(() { quantityMetric = qty; page = 0; }))]),
             if (view != 'Trend') TextField(onChanged: (v) => setState(() { search = v; page = 0; }), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search products')),
           ],
           OutlinedButton.icon(onPressed: rows.length <= 1 ? null : () => export(rows, period), icon: const Icon(Icons.download), label: const Text('Export monthly product details')),
@@ -160,7 +160,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
             SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: const [DataColumn(label: Text('Product')),DataColumn(label: Text('Qty / trays')),DataColumn(label: Text('Sales'))], rows: [for (final e in ranked.skip(currentPage * 25).take(25)) DataRow(cells: [DataCell(Text(e.key)),DataCell(Text(quantityLabel(e.value.quantity, traySizes[e.key]))),DataCell(Text(e.value.value.toStringAsFixed(2)))])])),
           ],
           if (view == 'Bar' || view == 'Pie') Wrap(spacing: 6, children: [for (final n in [5,10,20]) ChoiceChip(label: Text('Top $n'), selected: limit == n, onSelected: (_) => setState(() => limit = n))]),
-          if (view == 'Bar' || view == 'Pie' || view == 'Trend') _CumulativeChart(mode: view, values: view == 'Trend' ? daily : productValues, limit: limit, quantity: useQuantity),
+          if (view == 'Bar' || view == 'Pie' || view == 'Trend') _CumulativeChart(mode: view, values: view == 'Trend' ? daily : productValues, limit: limit, quantity: useQuantity, traySizes: view == 'Trend' ? const {} : traySizes),
         ],
         if (view == 'Daily' || !widget.showAmounts || widget.todayOnly) ...dates.map((date) {
           final dailyTotal = grouped[date]!.values.fold<double>(
@@ -195,21 +195,22 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
 }
 
 class _CumulativeChart extends StatelessWidget {
-  const _CumulativeChart({required this.mode, required this.values, required this.limit, required this.quantity, this.full = false});
+  const _CumulativeChart({required this.mode, required this.values, required this.limit, required this.quantity, this.full = false, this.traySizes = const {}});
   final String mode;
   final Map<String,double> values;
   final int limit;
   final bool quantity, full;
+  final Map<String, int> traySizes;
   @override
   Widget build(BuildContext context) {
     final entries = values.entries.where((e) => e.value.isFinite && (mode != 'Pie' || e.value > 0)).toList();
     final shown = mode == 'Trend' ? entries : entries.take(limit).toList();
-    if (mode == 'Pie' && entries.length > limit) shown.add(MapEntry('Other', entries.skip(limit).fold<double>(0, (v,e) => v + e.value)));
+    if (mode == 'Pie' && entries.length > limit && !quantity) shown.add(MapEntry('Other', entries.skip(limit).fold<double>(0, (v,e) => v + e.value)));
     if (shown.isEmpty) return const Text('No chart data');
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
-      Row(children: [Expanded(child: Text('${mode == 'Trend' ? 'Daily trend' : 'Product breakdown'} · ${quantity ? 'Quantity' : 'Sales value'}')), if (!full) IconButton(icon: const Icon(Icons.fullscreen), onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(mode)), body: SafeArea(child: SingleChildScrollView(child: _CumulativeChart(mode: mode, values: values, limit: limit, quantity: quantity, full: true))))))) ]),
+      Row(children: [Expanded(child: Text('${mode == 'Trend' ? 'Daily trend' : 'Product breakdown'} · ${quantity ? (mode == 'Trend' ? 'Units' : 'Trays / other units') : 'Sales value'}')), if (!full) IconButton(icon: const Icon(Icons.fullscreen), onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(mode)), body: SafeArea(child: SingleChildScrollView(child: _CumulativeChart(mode: mode, values: values, limit: limit, quantity: quantity, full: true, traySizes: traySizes))))))) ]),
       SizedBox(height: full ? 350 : 220, width: double.infinity, child: CustomPaint(painter: _CumulativePainter(mode, shown.map((e) => e.value).toList(), Theme.of(context).colorScheme.onSurface))),
-      for (var i = 0; i < shown.length; i++) Row(children: [Container(width: 10,height: 10,color: Colors.primaries[i % Colors.primaries.length]),const SizedBox(width: 8),Expanded(child: Text(shown[i].key)),Text(shown[i].value.toStringAsFixed(quantity ? 0 : 2))]),
+      for (var i = 0; i < shown.length; i++) Row(children: [Container(width: 10,height: 10,color: Colors.primaries[i % Colors.primaries.length]),const SizedBox(width: 8),Expanded(child: Text(shown[i].key)),Text(quantity && traySizes.containsKey(shown[i].key) ? '${shown[i].value.toStringAsFixed(2)} trays' : shown[i].value.toStringAsFixed(2))]),
     ])));
   }
 }
