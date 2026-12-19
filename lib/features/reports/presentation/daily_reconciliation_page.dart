@@ -1,0 +1,425 @@
+import '../../../app_exports.dart';
+import 'cash_flow_page.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+const _fields = <String, String>{
+  'opening': 'Opening cash',
+  'sales': 'Total sales',
+  'credit': 'Today pending credit at closing',
+  'oldCredit': 'Old credit collected',
+  'fuel': 'Diesel / fuel',
+  'salary': 'Driver + helper salary',
+  'food': 'Food / nasta',
+  'other': 'Other expenses',
+  'purchase': 'Stock purchase',
+  'withdrawal': 'Own withdrawals',
+  'added': 'Other cash added',
+  'counted': 'Actual cash counted',
+};
+
+int _value(Map<String, dynamic> d, String key) =>
+    (d[key] as num?)?.round() ?? 0;
+String _money(int amount) => 'Rs ${(amount / 100).toStringAsFixed(2)}';
+String _date(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+int _cents(dynamic n) => n is num && n.isFinite ? (n * 100).round() : 0;
+DateTime? _time(dynamic n) => n is Timestamp ? n.toDate() : null;
+Map<String, dynamic> _totals(Map<String, dynamic> d) {
+  final expenses = ['fuel', 'salary', 'food', 'other']
+      .fold<int>(0, (total, k) => total + _value(d, k));
+  final cash = _value(d, 'sales') - _value(d, 'credit') + _value(d, 'oldCredit');
+  final out = expenses + _value(d, 'purchase') + _value(d, 'withdrawal');
+  return {...d, 'expenses': expenses, 'cashIn': cash + _value(d, 'added'),
+    'cashOut': out, 'closing': _value(d, 'opening') + cash + _value(d, 'added') - out};
+}
+
+class DailyReconciliationPage extends StatefulWidget {
+  const DailyReconciliationPage({super.key, required this.admin});
+  final bool admin;
+  @override
+  State<DailyReconciliationPage> createState() => _DailyReconciliationPageState();
+}
+
+class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
+  final reports = FirebaseFirestore.instance.collection('driverDailyReports');
+  DateTime selected = DateTime.now();
+  bool busy = false;
+  String get key => '${_date(selected)}_sales2';
+  bool get today => _date(selected) == _date(DateTime.now());
+
+  Future<void> chooseDate() async {
+    final picked = await showDatePicker(context: context, initialDate: selected,
+        firstDate: DateTime(2020), lastDate: DateTime.now());
+    if (picked != null && mounted) {
+      setState(() => selected = picked);
+    }
+  }
+
+  void message(String text) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  Future<void> edit(Map<String, dynamic>? old) async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => _DriverForm(initial: old)));
+    if (result == null || !mounted) {
+      return;
+    }
+    await save(old, 'Submitted', '', values: result);
+  }
+
+  Future<void> save(Map<String, dynamic>? old, String status, String reason,
+      {Map<String, dynamic>? values, Map<String, dynamic>? comparison}) async {
+    if (busy) {
+      return;
+    }
+    final ref = reports.doc(key);
+    final event = ref.collection('events').doc();
+    setState(() => busy = true);
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final current = snap.data();
+        if (current?['version'] != old?['version'] || snap.exists != (old != null)) {
+          throw StateError('Report changed. Reload and retry.');
+        }
+        final previous = current?['status'];
+        final allowed = status == 'Submitted'
+            ? !widget.admin && ((current == null && today) || previous == 'Rejected')
+            : widget.admin && ((previous == 'Submitted' && ['Approved', 'Rejected'].contains(status)) ||
+                (previous == 'Approved' && status == 'Rejected'));
+        if (!allowed) {
+          throw StateError('Invalid status transition.');
+        }
+        final next = <String, dynamic>{
+          ...?current, ...?values, 'date': _date(selected), 'driverId': 'sales2',
+          'status': status, 'reason': reason,
+          'version': _value(current ?? {}, 'version') + 1,
+          'revision': _value(current ?? {}, 'revision') + (status == 'Submitted' ? 1 : 0),
+          'updatedAt': FieldValue.serverTimestamp(),
+          if (status == 'Submitted') 'submittedAt': FieldValue.serverTimestamp(),
+          if (status == 'Approved') 'approvedAt': FieldValue.serverTimestamp(),
+          if (comparison != null) 'comparison': comparison,
+          if (status != 'Approved') 'comparison': FieldValue.delete(),
+        };
+        // New documents cannot contain a delete sentinel.
+        if (current == null) {
+          next.remove('comparison');
+        }
+        tx.set(ref, next, SetOptions(merge: true));
+        tx.set(event, {'status': status, 'reason': reason,
+          'actor': widget.admin ? 'admin' : 'sales2',
+          'at': FieldValue.serverTimestamp(),
+          'revision': next['revision'],
+          'values': {for (final k in _fields.keys) k: next[k], 'notes': next['notes']},
+          if (comparison != null) 'comparison': comparison});
+      });
+      message('Report $status');
+    } catch (e) {
+      message('Unable to save report: $e');
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> actual() async {
+    final db = FirebaseFirestore.instance;
+    final book = db.collection('cashBook').doc('main');
+    const options = GetOptions(source: Source.server);
+    final settings = (await book.get(options)).data();
+    final docs = (await db.collection('transactions').get(options)).docs;
+    final manual = (await book.collection('entries').get(options)).docs;
+    final from = DateTime(selected.year, selected.month, selected.day);
+    final until = DateTime(selected.year, selected.month, selected.day + 1);
+    final now = DateTime.now();
+    final cutoff = until.isBefore(now) ? until.subtract(const Duration(microseconds: 1)) : now;
+    bool inside(DateTime? at) => at != null && !at.isBefore(from) && at.isBefore(until) && !at.isAfter(now);
+    final result = <String, dynamic>{for (final k in _fields.keys) k: 0};
+    var incomplete = false;
+    for (final doc in docs) {
+      final d = doc.data();
+      final at = _time(d['transactionDate']) ?? _time(d['createdAt']);
+      final type = '${d['type']}'.toLowerCase();
+      final exact = d['purchaseAmountPaise'];
+      final amount = type == 'purchase' && exact is num ? exact.round() :
+          _cents(((d['quantity'] ?? d['purchaseQuantity']) as num? ?? 0) *
+              ((d['unitPrice'] ?? d['buyPrice']) as num? ?? 0));
+      void add(String k, int v) => result[k] = _value(result, k) + v;
+      if (type == 'sale') {
+        if (inside(at)) {
+          add('sales', amount);
+          final initial = d['initialPaidAmount'];
+          if (initial is num) {
+            add('credit', amount - _cents(initial));
+          } else if (d['isCredit'] == true) {
+            incomplete = true;
+          }
+        }
+        final payments = d['creditPayments'];
+        if (payments is List) {
+          for (final payment in payments) {
+            if (payment is Map && inside(_time(payment['date']))) {
+              if (inside(at)) {
+                add('credit', -_cents(payment['amount']));
+              } else {
+                add('oldCredit', _cents(payment['amount']));
+              }
+            }
+          }
+        }
+      } else if (inside(at) && type == 'purchase') {
+        add('purchase', amount);
+      } else if (inside(at) && type == 'expense') {
+        final name = '${d['productName']}'.toLowerCase();
+        final category = name.contains('diesel') || name.contains('fuel') ? 'fuel'
+            : name.contains('salary') || name.contains('wage') ? 'salary'
+            : name.contains('food') || name.contains('nasta') ? 'food' : 'other';
+        add(category, amount);
+      }
+    }
+    for (final doc in manual) {
+      final d = doc.data();
+      if (inside(_time(d['at']))) {
+        final k = d['kind'] == 'Withdraw cash' ? 'withdrawal' : d['kind'] == 'Add cash' ? 'added' : null;
+        if (k != null) {
+          result[k] = _value(result, k) + _value(d, 'amount');
+        }
+      }
+    }
+    final start = _time(settings?['start']);
+    final totals = _totals(result);
+    totals.remove('counted');
+    if (start != null && !start.isAfter(from)) {
+      final ledger = calculateCashBalance(start: start, now: cutoff,
+          opening: _value(settings!, 'opening'), transactionDocs: docs, manualDocs: manual);
+      final before = ledger.entries.where((e) => e.at.isBefore(from))
+          .fold<int>(_value(settings, 'opening'), (total, e) => total + e.amount);
+      totals['opening'] = before;
+      totals['closing'] = ledger.balance;
+      incomplete = incomplete || ledger.incomplete;
+    } else {
+      totals.remove('opening');
+      totals.remove('closing');
+      incomplete = true;
+    }
+    totals['incomplete'] = incomplete;
+    totals['capturedAt'] = Timestamp.now();
+    return totals;
+  }
+
+  Future<void> review(Map<String, dynamic> data) async {
+    setState(() => busy = true);
+    Map<String, dynamic> app;
+    try {
+      app = await actual();
+    } catch (e) {
+      message('Cannot fetch server comparison: $e');
+      return;
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    final decision = await Navigator.of(context).push<({String status, String reason})>(
+      MaterialPageRoute(builder: (_) => _Comparison(data: data, app: app,
+          actionable: data['status'] == 'Submitted')));
+    if (decision != null && mounted) {
+      await save(data, decision.status, decision.reason, comparison: app);
+    }
+  }
+
+  Future<void> share(Map<String, dynamic> data) async {
+    try {
+      final pdf = pw.Document();
+      final totals = _totals(data);
+      pdf.addPage(pw.MultiPage(build: (_) => [
+        pw.Header(level: 0, text: 'Daily Driver Report - ${data['date']}'),
+        pw.Text('Status: ${data['status']} | Revision: ${data['revision']}'),
+        pw.TableHelper.fromTextArray(headers: ['Particulars', 'Amount'],
+          data: [for (final e in _fields.entries) [e.value, _money(_value(data, e.key))],
+            for (final k in ['expenses', 'cashIn', 'cashOut', 'closing']) [k, _money(_value(totals, k))]]),
+        pw.Text('Notes: ${data['notes'] ?? ''}'),
+      ]));
+      final bytes = await pdf.save();
+      if (!mounted) {
+        return;
+      }
+      await SharePlus.instance.share(ShareParams(files: [
+        XFile.fromData(bytes, mimeType: 'application/pdf')],
+        fileNameOverrides: ['driver_report_${data['date']}.pdf']));
+    } catch (e) {
+      message('Share failed: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+      IconButton(onPressed: busy ? null : () => setState(() => selected = DateTime(selected.year, selected.month, selected.day - 1)), icon: const Icon(Icons.chevron_left)),
+      Expanded(child: OutlinedButton.icon(onPressed: busy ? null : chooseDate, icon: const Icon(Icons.calendar_today), label: Text(_date(selected)))),
+      IconButton(onPressed: busy || today ? null : () => setState(() => selected = DateTime(selected.year, selected.month, selected.day + 1)), icon: const Icon(Icons.chevron_right)),
+    ])),
+    Expanded(child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: reports.doc(key).snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Text('Unable to load report: ${snapshot.error}');
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final data = snapshot.data!.data();
+        if (data == null) {
+          return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('No report for this date'),
+            if (!widget.admin && today) FilledButton(onPressed: busy ? null : () => edit(null), child: const Text('Create report')),
+          ]));
+        }
+        final totals = _totals(data);
+        return ListView(padding: const EdgeInsets.all(12), children: [
+          Text('${data['status']} · Revision ${data['revision']}', style: Theme.of(context).textTheme.titleLarge),
+          if (snapshot.data!.metadata.isFromCache) const Text('Cached report; connect to verify latest status.'),
+          if ('${data['reason'] ?? ''}'.isNotEmpty) Text('Admin reason: ${data['reason']}'),
+          for (final e in _fields.entries) ListTile(title: Text(e.value), trailing: Text(_money(_value(data, e.key)))),
+          for (final k in ['expenses', 'cashIn', 'cashOut', 'closing']) ListTile(title: Text(k), trailing: Text(_money(_value(totals, k)))),
+          Text('Counted minus expected: ${_money(_value(data, 'counted') - _value(totals, 'closing'))}'),
+          Text('Notes: ${data['notes'] ?? ''}'),
+          if (!widget.admin && data['status'] == 'Rejected') FilledButton(onPressed: busy ? null : () => edit(data), child: const Text('Correct and resubmit')),
+          if (widget.admin) FilledButton(onPressed: busy ? null : () => review(data), child: const Text('Compare with live app records')),
+          if (widget.admin && data['comparison'] is Map) OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _Comparison(data: data, app: Map<String,dynamic>.from(data['comparison'] as Map), actionable: false))), child: const Text('View approved comparison snapshot')),
+          if (widget.admin && data['status'] == 'Approved') OutlinedButton(onPressed: busy ? null : () async {
+            final reason = await _reason(context, 'Reopen report');
+            if (reason != null && mounted) {
+              await save(data, 'Rejected', reason);
+            }
+          }, child: const Text('Reopen with reason')),
+          OutlinedButton(onPressed: busy ? null : () => share(data), child: const Text('Share PDF')),
+          const Divider(),
+          const Text('Revision history'),
+          StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+            stream: reports.doc(key).collection('events').orderBy('at', descending: true).snapshots(),
+            builder: (context, history) {
+              if (history.hasError) {
+                return Text('History unavailable: ${history.error}');
+              }
+              return Column(children: [
+                for (final event in history.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[])
+                  ExpansionTile(title: Text('${event['status']} · Revision ${event['revision']}'),
+                    subtitle: Text('${_time(event['at']) ?? ''} · ${event['actor']}'),
+                    children: [Text('${event['reason']}'), for (final e in _fields.entries)
+                      ListTile(title: Text(e.value), trailing: Text(_money(_value(Map<String,dynamic>.from(event['values'] as Map), e.key))))]),
+              ]);
+            }),
+        ]);
+      })),
+  ]);
+}
+
+Future<String?> _reason(BuildContext context, String title) async {
+  var value = '';
+  return showDialog<String>(context: context, builder: (ctx) => StatefulBuilder(
+    builder: (ctx, refresh) => AlertDialog(title: Text(title),
+      content: TextField(onChanged: (v) => refresh(() => value = v), decoration: const InputDecoration(labelText: 'Reason (required)')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        FilledButton(onPressed: value.trim().isEmpty ? null : () => Navigator.pop(ctx, value.trim()), child: const Text('Confirm'))])));
+}
+
+class _DriverForm extends StatefulWidget {
+  const _DriverForm({this.initial});
+  final Map<String,dynamic>? initial;
+  @override
+  State<_DriverForm> createState() => _DriverFormState();
+}
+class _DriverFormState extends State<_DriverForm> {
+  final form = GlobalKey<FormState>();
+  late final inputs = {for (final k in _fields.keys) k: TextEditingController(
+    text: widget.initial == null ? '' : (_value(widget.initial!, k) / 100).toStringAsFixed(2))};
+  late final notes = TextEditingController(text: '${widget.initial?['notes'] ?? ''}');
+  Map<String,dynamic> get values => {for (final e in inputs.entries) e.key: _cents(double.tryParse(e.value.text)), 'notes': notes.text.trim()};
+  @override
+  void dispose() {
+    for (final c in inputs.values) {
+      c.dispose();
+    }
+    notes.dispose();
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final totals = _totals(values);
+    return Scaffold(appBar: AppBar(title: const Text('Driver report')),
+      body: Form(key: form, child: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('Enter independent amounts. Enter 0 where not applicable.'),
+        for (final e in _fields.entries) Padding(padding: const EdgeInsets.only(bottom: 12),
+          child: TextFormField(controller: inputs[e.key], decoration: InputDecoration(labelText: e.value),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            validator: (v) {
+              final n = double.tryParse(v ?? '');
+              return n == null || !n.isFinite || n < 0 || n > 1000000000 ? 'Enter a valid amount' : null;
+            })),
+        TextField(controller: notes, decoration: const InputDecoration(labelText: 'Other expenses / withdrawal reason')),
+        for (final k in ['expenses','cashIn','cashOut','closing']) ListTile(title: Text(k), trailing: Text(_money(_value(totals,k)))),
+        Text('Counted minus expected: ${_money(_value(values,'counted') - _value(totals,'closing'))}'),
+        FilledButton(onPressed: () {
+          if (!form.currentState!.validate()) {
+            return;
+          }
+          if (_value(values,'credit') > _value(values,'sales') ||
+              ((_value(values,'other') > 0 || _value(values,'withdrawal') > 0 || _value(values,'added') > 0) && notes.text.trim().isEmpty)) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check credit and enter required reasons.')));
+            return;
+          }
+          Navigator.pop(context, values);
+        }, child: const Text('Submit for approval')),
+      ])));
+  }
+}
+
+class _Comparison extends StatelessWidget {
+  const _Comparison({required this.data, required this.app, required this.actionable});
+  final Map<String,dynamic> data, app;
+  final bool actionable;
+  @override
+  Widget build(BuildContext context) {
+    final driver = _totals(data);
+    final labels = {..._fields, 'expenses':'Total expenses', 'cashIn':'Cash in', 'cashOut':'Cash out', 'closing':'Closing cash'}..remove('counted');
+    final mismatch = app['incomplete'] == true || labels.keys.any((k) => app[k] == null || _value(driver,k) != _value(app,k)) ||
+        _value(data,'counted') != _value(driver,'closing');
+    return Scaffold(appBar: AppBar(title: const Text('Report comparison')),
+      body: ListView(padding: const EdgeInsets.all(12), children: [
+        if (app['incomplete'] == true) const Text('Incomplete cash tracking or legacy credit data. Verify manually.'),
+        const Text('Expense categories inferred from recorded names. Pending credit is measured at the selected day cutoff.'),
+        const Row(children: [Expanded(child: Text('Particulars')), Expanded(child: Text('Driver', textAlign: TextAlign.end)), Expanded(child: Text('App', textAlign: TextAlign.end))]),
+        for (final e in labels.entries) Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Row(children: [
+          Expanded(child: Text(e.value)),
+          Expanded(child: Text(_money(_value(driver,e.key)), textAlign: TextAlign.end)),
+          Expanded(child: Text(app[e.key] == null ? 'Unavailable' : _money(_value(app,e.key)), textAlign: TextAlign.end,
+            style: TextStyle(color: app[e.key] == null || _value(driver,e.key) != _value(app,e.key) ? Colors.red : Colors.green))),
+        ])),
+        Text('Actual counted: ${_money(_value(data,'counted'))}'),
+        if (app['closing'] != null) Text('Counted minus app: ${_money(_value(data,'counted') - _value(app,'closing'))}'),
+        if (actionable) ...[
+          FilledButton(onPressed: () async {
+            final reason = mismatch ? await _reason(context, 'Approve with difference') : '';
+            if (reason != null && context.mounted) {
+              Navigator.pop(context, (status:'Approved', reason:reason));
+            }
+          }, child: const Text('Approve')),
+          OutlinedButton(onPressed: () async {
+            final reason = await _reason(context, 'Reject report');
+            if (reason != null && context.mounted) {
+              Navigator.pop(context, (status:'Rejected', reason:reason));
+            }
+          }, child: const Text('Reject')),
+        ],
+      ]));
+  }
+}
