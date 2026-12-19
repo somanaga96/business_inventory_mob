@@ -284,6 +284,9 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
   }
 
   Future<void> share(Map<String, dynamic> data) async {
+    if (!widget.admin) {
+      return;
+    }
     try {
       final pdf = pw.Document();
       final totals = _totals(data);
@@ -349,7 +352,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
               await save(data, 'Rejected', reason);
             }
           }, child: const Text('Reopen with reason')),
-          OutlinedButton(onPressed: busy ? null : () => share(data), child: const Text('Share PDF')),
+          if (widget.admin) OutlinedButton(onPressed: busy ? null : () => share(data), child: const Text('Share PDF')),
           const Divider(),
           const Text('Revision history'),
           StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
