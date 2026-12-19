@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -163,7 +162,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
         'admin' => const AppUser(username: 'admin', role: UserRole.admin),
         'sales' || 'sales1' => const AppUser(username: 'sales1', role: UserRole.sales1),
         null => null,
-        _ => AppUser(username: username!, role: UserRole.sales2),
+        _ => AppUser(username: username, role: UserRole.sales2),
       };
       sessionReady = true;
     });
@@ -306,7 +305,18 @@ class _LoginPageState extends State<LoginPage> {
       ),
       _ => null,
     };
-    if (user == null && (['admin', 'sales', 'sales1'].contains(username.toLowerCase()) || !RegExp(r'^[a-z0-9_]{3,32}
+    final normalized = username.toLowerCase();
+    if (user == null &&
+        (['admin', 'sales', 'sales1'].contains(normalized) ||
+            !RegExp(r'^[a-z0-9_]{3,32}$').hasMatch(normalized))) {
+      setState(() => error = 'Invalid username or password.');
+      return;
+    }
+    setState(() => error = null);
+    widget.onLogin(
+      user ?? AppUser(username: normalized, role: UserRole.sales2),
+      password,
+    );
   }
 
   @override
