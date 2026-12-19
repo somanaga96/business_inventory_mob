@@ -445,8 +445,11 @@ class _DriverFormState extends State<_DriverForm> {
               border: OutlineInputBorder(),
             )),
             const SizedBox(height: 12),
-            Card(child: Column(children: [
-              const ListTile(title: Text('Report summary', style: TextStyle(fontWeight: FontWeight.bold))),
+            Card(child: ExpansionTile(
+              key: const PageStorageKey('driver-report-summary'),
+              initiallyExpanded: true,
+              title: const Text('Report summary', style: TextStyle(fontWeight: FontWeight.bold)),
+              children: [
               for (final entry in const {
                 'expenses': 'Business expenses',
                 'cashIn': 'Total cash in',
