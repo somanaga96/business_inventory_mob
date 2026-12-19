@@ -2,6 +2,7 @@ import '../../../app_exports.dart';
 import '../../bills/presentation/bills_page.dart';
 import '../../bills/presentation/bills_history_page.dart';
 import '../../bills/presentation/debt_page.dart';
+import '../../reports/presentation/daily_reconciliation_page.dart';
 
 /// Restricted workspace for the second sales account.
 /// Inventory quantities are visible, but buying costs and stock values are not.
@@ -171,6 +172,10 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
               title: Text(entry.value),
               onTap: () { setState(() => tab = entry.key); Navigator.pop(context); },
             ),
+          ListTile(leading: const Icon(Icons.fact_check_outlined), title: const Text('Daily Driver Report'), onTap: () {
+            Navigator.pop(context);
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: SafeArea(child: DailyReconciliationPage(admin: false)))));
+          }),
           const Divider(),
           const ListTile(leading: Icon(Icons.translate), title: Text('Product name language')),
           for (final language in ProductNameLanguage.values)
