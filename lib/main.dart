@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -64,6 +65,53 @@ class _InventoryProAppState extends State<InventoryProApp> {
   ThemeMode themeMode = ThemeMode.light;
   AppUser? currentUser;
   bool sessionReady = false;
+  bool loginBusy = false;
+  String? accessMessage;
+  int navigationEpoch = 0;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? accessSubscription;
+
+  DocumentReference<Map<String, dynamic>> get sales2Access =>
+      FirebaseFirestore.instance.collection('userAccess').doc('sales2');
+
+  Future<bool> checkSales2Access() async {
+    try {
+      final snapshot = await sales2Access.get(const GetOptions(source: Source.server));
+      if (snapshot.exists && snapshot.data()?['enabled'] != true) {
+        accessMessage = 'Your access has been revoked. Contact Admin.';
+        return false;
+      }
+      return true;
+    } catch (_) {
+      accessMessage = 'Connect to the internet to verify your access.';
+      return false;
+    }
+  }
+
+  void watchSales2Access() {
+    accessSubscription = sales2Access.snapshots(includeMetadataChanges: true).listen(
+      (snapshot) {
+        if (currentUser?.role != UserRole.sales2 || !mounted) {
+          return;
+        }
+        if (snapshot.exists && snapshot.data()?['enabled'] != true) {
+          accessMessage = 'Your access has been revoked. Contact Admin.';
+          unawaited(_logout());
+        }
+      },
+      onError: (Object error) {
+        if (mounted && currentUser?.role == UserRole.sales2) {
+          accessMessage = 'Unable to verify access. Please sign in again.';
+          unawaited(_logout());
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(accessSubscription?.cancel());
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -81,7 +129,11 @@ class _InventoryProAppState extends State<InventoryProApp> {
 
   Future<void> _restoreSession() async {
     final savedDarkTheme = await AppSession.readDarkTheme();
-    final username = await AppSession.readUsername();
+    var username = await AppSession.readUsername();
+    if (username == 'sales2' && !await checkSales2Access()) {
+      username = null;
+      await AppSession.clear();
+    }
     try {
       await _setScreenSecurity(username == 'sales2');
     } on PlatformException {
@@ -106,9 +158,32 @@ class _InventoryProAppState extends State<InventoryProApp> {
       };
       sessionReady = true;
     });
+    if (currentUser?.role == UserRole.sales2) {
+      watchSales2Access();
+    }
   }
 
   Future<void> _login(AppUser user) async {
+    if (loginBusy) {
+      return;
+    }
+    setState(() {
+      loginBusy = true;
+      accessMessage = null;
+    });
+    try {
+      if (user.role == UserRole.sales2 && !await checkSales2Access()) {
+        return;
+      }
+      await _completeLogin(user);
+    } finally {
+      if (mounted) {
+        setState(() => loginBusy = false);
+      }
+    }
+  }
+
+  Future<void> _completeLogin(AppUser user) async {
     try {
       await _setScreenSecurity(user.role == UserRole.sales2);
     } on PlatformException {
@@ -121,10 +196,22 @@ class _InventoryProAppState extends State<InventoryProApp> {
     }
     setState(() => currentUser = user);
     await AppSession.saveUsername(user.username);
+    if (mounted && currentUser?.role == UserRole.sales2) {
+      watchSales2Access();
+    }
   }
 
   Future<void> _logout() async {
-    setState(() => currentUser = null);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      currentUser = null;
+      navigationEpoch++;
+    });
+    final subscription = accessSubscription;
+    accessSubscription = null;
+    await subscription?.cancel();
     await AppSession.clear();
     await _setScreenSecurity(false);
   }
@@ -142,6 +229,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    key: ValueKey(navigationEpoch),
     title: 'Inventory',
     debugShowCheckedModeBanner: false,
     themeMode: themeMode,
@@ -150,7 +238,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
     home: !sessionReady
         ? const Scaffold(body: Center(child: CircularProgressIndicator()))
         : currentUser == null
-        ? LoginPage(onLogin: _login)
+        ? LoginPage(onLogin: _login, accessMessage: accessMessage, busy: loginBusy)
         : InventoryHome(
             user: currentUser!,
             onToggleTheme: toggleTheme,
@@ -160,7 +248,10 @@ class _InventoryProAppState extends State<InventoryProApp> {
 }
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.onLogin});
+  const LoginPage({super.key, required this.onLogin, this.accessMessage, this.busy = false});
+
+  final String? accessMessage;
+  final bool busy;
 
   final ValueChanged<AppUser> onLogin;
 
@@ -247,10 +338,10 @@ class _LoginPageState extends State<LoginPage> {
                     border: OutlineInputBorder(),
                   ),
                 ),
-                if (error != null) ...[
+                if (error != null || widget.accessMessage != null) ...[
                   const SizedBox(height: 10),
                   Text(
-                    error!,
+                    error ?? widget.accessMessage!,
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
@@ -258,7 +349,7 @@ class _LoginPageState extends State<LoginPage> {
                 ],
                 const SizedBox(height: 22),
                 FilledButton(
-                  onPressed: login,
+                  onPressed: widget.busy ? null : login,
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(52),
                   ),
@@ -504,6 +595,7 @@ class _InventoryHomeState extends State<InventoryHome> {
         BusinessIntelligencePage(controller: controller, products: products, language: productLanguage),
         CashFlowPage(controller: controller),
         const DailyReconciliationPage(admin: true),
+        const _UserAccessPage(),
       ];
       return Scaffold(
         appBar: AppBar(
@@ -650,6 +742,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                   'Business Intelligence',
                   'Cash Flow',
                   'Daily Reconciliation',
+                  'User Access Management',
                 ].asMap().entries.map(
                   (entry) => ListTile(
                     selected: tab == entry.key,
@@ -674,6 +767,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                         Icons.analytics_outlined,
                         Icons.account_balance_wallet_outlined,
                         Icons.fact_check_outlined,
+                        Icons.manage_accounts_outlined,
                       ][entry.key],
                       color: tab == entry.key ? primary : null,
                     ),
@@ -706,7 +800,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                 tab == 13 ||
                 tab == 14 ||
                 tab == 15 ||
-                tab == 16 || tab == 17
+                tab == 16 || tab == 17 || tab == 18
             ? null
             : SizedBox(
                 width: billButtonWidth,
@@ -1049,4 +1143,82 @@ class _InventoryHomeState extends State<InventoryHome> {
     );
     if (ok == true) await controller.deleteProduct(p);
   }
+}
+
+
+class _UserAccessPage extends StatefulWidget {
+  const _UserAccessPage();
+
+  @override
+  State<_UserAccessPage> createState() => _UserAccessPageState();
+}
+
+class _UserAccessPageState extends State<_UserAccessPage> {
+  final ref = FirebaseFirestore.instance.collection('userAccess').doc('sales2');
+  bool busy = false;
+
+  Future<void> changeAccess(bool enabled) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(enabled ? 'Restore Sales2 access?' : 'Revoke Sales2 access?'),
+        content: Text(enabled
+            ? 'Sales2 can sign in again.'
+            : 'Connected Sales2 sessions will be signed out. Business records will remain unchanged.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await ref.set({
+        'enabled': enabled,
+        'updatedAt': FieldValue.serverTimestamp(),
+        'updatedBy': 'admin',
+      }, SetOptions(merge: true));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Access update failed: $error')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    stream: ref.snapshots(includeMetadataChanges: true),
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return const Center(child: Text('Unable to load access settings.'));
+      }
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final doc = snapshot.data!;
+      final enabled = !doc.exists || doc.data()?['enabled'] == true;
+      final verified = !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites;
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text('User Access Management', style: Theme.of(context).textTheme.headlineSmall),
+          Card(child: SwitchListTile(
+            secondary: const Icon(Icons.person_outline),
+            title: const Text('Sales2'),
+            subtitle: Text(!verified ? 'Awaiting server confirmation' : enabled ? 'Access enabled' : 'Access revoked'),
+            value: enabled,
+            onChanged: busy || !verified ? null : changeAccess,
+          )),
+          const Text('Access changes do not delete reports, orders or other business records.'),
+        ],
+      );
+    },
+  );
 }
