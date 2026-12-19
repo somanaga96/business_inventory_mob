@@ -62,8 +62,27 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
   }
 
   Future<void> edit(Map<String, dynamic>? old) async {
+    Map<String, dynamic>? initial = old;
+    if (old == null) {
+      setState(() => busy = true);
+      try {
+        initial = await actual();
+        if (initial['incomplete'] == true) {
+          message('Some app records are incomplete. Check all suggested amounts.');
+        }
+      } catch (_) {
+        message('Unable to load suggested amounts. Enter amounts manually.');
+      } finally {
+        if (mounted) {
+          setState(() => busy = false);
+        }
+      }
+    }
+    if (!mounted) {
+      return;
+    }
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(builder: (_) => _DriverForm(initial: old)));
+      MaterialPageRoute(builder: (_) => _DriverForm(initial: initial)));
     if (result == null || !mounted) {
       return;
     }
@@ -340,7 +359,7 @@ class _DriverForm extends StatefulWidget {
 class _DriverFormState extends State<_DriverForm> {
   final form = GlobalKey<FormState>();
   late final inputs = {for (final k in _fields.keys) k: TextEditingController(
-    text: widget.initial == null ? '' : (_value(widget.initial!, k) / 100).toStringAsFixed(2))};
+    text: widget.initial?[k] == null ? '' : (_value(widget.initial!, k) / 100).toStringAsFixed(2))};
   late final notes = TextEditingController(text: '${widget.initial?['notes'] ?? ''}');
   Map<String,dynamic> get values => {for (final e in inputs.entries) e.key: _cents(double.tryParse(e.value.text)), 'notes': notes.text.trim()};
   @override
@@ -402,7 +421,7 @@ class _DriverFormState extends State<_DriverForm> {
             LinearProgressIndicator(value: complete / inputs.length),
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('Open each section. Enter 0 where not applicable.'),
+              child: Text('Review suggested amounts and correct as needed. Enter 0 where not applicable. Count actual cash manually.'),
             ),
             for (final entry in sections.entries.indexed)
               Card(
