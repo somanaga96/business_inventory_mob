@@ -101,7 +101,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
           'updatedAt': FieldValue.serverTimestamp(),
           if (status == 'Submitted') 'submittedAt': FieldValue.serverTimestamp(),
           if (status == 'Approved') 'approvedAt': FieldValue.serverTimestamp(),
-          if (comparison != null) 'comparison': comparison,
+          'comparison': ?comparison,
           if (status != 'Approved') 'comparison': FieldValue.delete(),
         };
         // New documents cannot contain a delete sentinel.
@@ -114,7 +114,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
           'at': FieldValue.serverTimestamp(),
           'revision': next['revision'],
           'values': {for (final k in _fields.keys) k: next[k], 'notes': next['notes']},
-          if (comparison != null) 'comparison': comparison});
+          'comparison': ?comparison});
       });
       message('Report $status');
     } catch (e) {
