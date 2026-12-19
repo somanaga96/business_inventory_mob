@@ -351,35 +351,130 @@ class _DriverFormState extends State<_DriverForm> {
     notes.dispose();
     super.dispose();
   }
+  static const sections = <String, List<String>>{
+    '1. Opening cash': ['opening'],
+    '2. Sales and collections': ['sales', 'credit', 'oldCredit'],
+    '3. Business expenses': ['fuel', 'salary', 'food', 'other'],
+    '4. Purchases and cash transfers': ['purchase', 'withdrawal', 'added'],
+    '5. Closing cash': ['counted'],
+  };
+
+  bool validAmount(String key) {
+    final n = double.tryParse(inputs[key]!.text);
+    return n != null && n.isFinite && n >= 0 && n <= 1000000000;
+  }
+
+  Widget amountField(String key) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextFormField(
+      controller: inputs[key],
+      decoration: InputDecoration(
+        labelText: _fields[key],
+        prefixText: 'Rs ',
+        border: const OutlineInputBorder(),
+      ),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      onChanged: (_) => setState(() {}),
+      validator: (_) => validAmount(key) ? null : 'Enter a valid amount',
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final totals = _totals(values);
-    return Scaffold(appBar: AppBar(title: const Text('Driver report')),
-      body: Form(key: form, child: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Enter independent amounts. Enter 0 where not applicable.'),
-        for (final e in _fields.entries) Padding(padding: const EdgeInsets.only(bottom: 12),
-          child: TextFormField(controller: inputs[e.key], decoration: InputDecoration(labelText: e.value),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (_) => setState(() {}),
-            validator: (v) {
-              final n = double.tryParse(v ?? '');
-              return n == null || !n.isFinite || n < 0 || n > 1000000000 ? 'Enter a valid amount' : null;
-            })),
-        TextField(controller: notes, decoration: const InputDecoration(labelText: 'Other expenses / withdrawal reason')),
-        for (final k in ['expenses','cashIn','cashOut','closing']) ListTile(title: Text(k), trailing: Text(_money(_value(totals,k)))),
-        Text('Counted minus expected: ${_money(_value(values,'counted') - _value(totals,'closing'))}'),
-        FilledButton(onPressed: () {
-          if (!form.currentState!.validate()) {
-            return;
-          }
-          if (_value(values,'credit') > _value(values,'sales') ||
-              ((_value(values,'other') > 0 || _value(values,'withdrawal') > 0 || _value(values,'added') > 0) && notes.text.trim().isEmpty)) {
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check credit and enter required reasons.')));
-            return;
-          }
-          Navigator.pop(context, values);
-        }, child: const Text('Submit for approval')),
-      ])));
+    final complete = inputs.keys.where(validAmount).length;
+    final summaries = [
+      _money(_value(values, 'opening')),
+      _money(_value(totals, 'cashIn') - _value(values, 'added')),
+      _money(_value(totals, 'expenses')),
+      _money(_value(values, 'purchase') + _value(values, 'withdrawal') - _value(values, 'added')),
+      _money(_value(values, 'counted')),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Driver report')),
+      body: Form(
+        key: form,
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Text('$complete of ${inputs.length} amounts entered'),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: complete / inputs.length),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Open each section. Enter 0 where not applicable.'),
+            ),
+            for (final entry in sections.entries.indexed)
+              Card(
+                child: ExpansionTile(
+                  key: PageStorageKey(entry.$2.key),
+                  initiallyExpanded: entry.$1 == 0,
+                  maintainState: true,
+                  leading: Icon(entry.$2.value.every(validAmount)
+                      ? Icons.check_circle_outline : Icons.edit_note),
+                  title: Text(entry.$2.key),
+                  subtitle: Text(entry.$2.value.every(validAmount)
+                      ? summaries[entry.$1]
+                      : '${entry.$2.value.where(validAmount).length}/${entry.$2.value.length} entered'),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  children: [
+                    for (final key in entry.$2.value) amountField(key),
+                    if (entry.$1 == 1)
+                      ListTile(title: const Text('Cash collected'), trailing: Text(summaries[1])),
+                    if (entry.$1 == 2)
+                      ListTile(title: const Text('Total expenses'), trailing: Text(summaries[2])),
+                    if (entry.$1 == 4)
+                      ListTile(title: const Text('Expected closing cash'), trailing: Text(_money(_value(totals, 'closing')))),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+            TextField(controller: notes, decoration: const InputDecoration(
+              labelText: 'Other expenses / cash transfer reason',
+              border: OutlineInputBorder(),
+            )),
+            const SizedBox(height: 12),
+            Card(child: Column(children: [
+              const ListTile(title: Text('Report summary', style: TextStyle(fontWeight: FontWeight.bold))),
+              for (final entry in const {
+                'expenses': 'Business expenses',
+                'cashIn': 'Total cash in',
+                'cashOut': 'Total cash out',
+                'closing': 'Expected closing cash',
+              }.entries)
+                ListTile(title: Text(entry.value), trailing: Text(_money(_value(totals, entry.key)))),
+              ListTile(
+                title: const Text('Counted minus expected'),
+                trailing: Text(validAmount('counted')
+                    ? _money(_value(values, 'counted') - _value(totals, 'closing'))
+                    : 'Not entered'),
+              ),
+            ])),
+            FilledButton(
+              onPressed: () {
+                final missing = sections.entries.where((e) => !e.value.every(validAmount)).map((e) => e.key).toList();
+                if (missing.isNotEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text('Complete: ${missing.join(', ')}'),
+                  ));
+                  return;
+                }
+                if (!form.currentState!.validate()) {
+                  return;
+                }
+                if (_value(values, 'credit') > _value(values, 'sales') ||
+                    ((_value(values, 'other') > 0 || _value(values, 'withdrawal') > 0 || _value(values, 'added') > 0) && notes.text.trim().isEmpty)) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check credit and enter required reasons.')));
+                  return;
+                }
+                Navigator.pop(context, values);
+              },
+              child: const Text('Submit for approval'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
