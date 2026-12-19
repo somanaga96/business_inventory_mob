@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -70,13 +71,13 @@ class _InventoryProAppState extends State<InventoryProApp> {
   int navigationEpoch = 0;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? accessSubscription;
 
-  DocumentReference<Map<String, dynamic>> get sales2Access =>
-      FirebaseFirestore.instance.collection('userAccess').doc('sales2');
+  DocumentReference<Map<String, dynamic>> driverAccess(String uid) =>
+      FirebaseFirestore.instance.collection('drivers').doc(uid);
 
-  Future<bool> checkSales2Access() async {
+  Future<bool> checkSales2Access(String uid) async {
     try {
-      final snapshot = await sales2Access.get(const GetOptions(source: Source.server));
-      if (snapshot.exists && snapshot.data()?['enabled'] != true) {
+      final snapshot = await driverAccess(uid).get(const GetOptions(source: Source.server));
+      if (!snapshot.exists || snapshot.data()?['enabled'] != true) {
         accessMessage = 'Your access has been revoked. Contact Admin.';
         return false;
       }
@@ -88,7 +89,12 @@ class _InventoryProAppState extends State<InventoryProApp> {
   }
 
   void watchSales2Access() {
-    accessSubscription = sales2Access.snapshots(includeMetadataChanges: true).listen(
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      unawaited(_logout());
+      return;
+    }
+    accessSubscription = driverAccess(uid).snapshots(includeMetadataChanges: true).listen(
       (snapshot) {
         if (currentUser?.role != UserRole.sales2 || !mounted) {
           return;
@@ -130,12 +136,15 @@ class _InventoryProAppState extends State<InventoryProApp> {
   Future<void> _restoreSession() async {
     final savedDarkTheme = await AppSession.readDarkTheme();
     var username = await AppSession.readUsername();
-    if (username == 'sales2' && !await checkSales2Access()) {
-      username = null;
-      await AppSession.clear();
+    if (username != null && !['admin', 'sales', 'sales1'].contains(username)) {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || !await checkSales2Access(uid)) {
+        username = null;
+        await AppSession.clear();
+      }
     }
     try {
-      await _setScreenSecurity(username == 'sales2');
+      await _setScreenSecurity(username != null && !['admin', 'sales', 'sales1'].contains(username));
     } on PlatformException {
       if (mounted) {
         setState(() => sessionReady = true);
@@ -153,8 +162,8 @@ class _InventoryProAppState extends State<InventoryProApp> {
       currentUser = switch (username) {
         'admin' => const AppUser(username: 'admin', role: UserRole.admin),
         'sales' || 'sales1' => const AppUser(username: 'sales1', role: UserRole.sales1),
-        'sales2' => const AppUser(username: 'sales2', role: UserRole.sales2),
-        _ => null,
+        null => null,
+        _ => AppUser(username: username!, role: UserRole.sales2),
       };
       sessionReady = true;
     });
@@ -163,7 +172,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
     }
   }
 
-  Future<void> _login(AppUser user) async {
+  Future<void> _login(AppUser user, String password) async {
     if (loginBusy) {
       return;
     }
@@ -172,8 +181,19 @@ class _InventoryProAppState extends State<InventoryProApp> {
       accessMessage = null;
     });
     try {
-      if (user.role == UserRole.sales2 && !await checkSales2Access()) {
-        return;
+      if (user.role == UserRole.sales2) {
+        try {
+          final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+            email: '${user.username}@drivers.inventorypro.invalid', password: password,
+          );
+          if (!await checkSales2Access(credential.user!.uid)) {
+            await FirebaseAuth.instance.signOut();
+            return;
+          }
+        } on FirebaseAuthException {
+          accessMessage = 'Invalid driver credentials or authentication unavailable.';
+          return;
+        }
       }
       await _completeLogin(user);
     } finally {
@@ -213,6 +233,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
     accessSubscription = null;
     await subscription?.cancel();
     await AppSession.clear();
+    await FirebaseAuth.instance.signOut();
     await _setScreenSecurity(false);
   }
 
@@ -253,7 +274,7 @@ class LoginPage extends StatefulWidget {
   final String? accessMessage;
   final bool busy;
 
-  final ValueChanged<AppUser> onLogin;
+  final void Function(AppUser, String) onLogin;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -283,17 +304,9 @@ class _LoginPageState extends State<LoginPage> {
         username: 'sales1',
         role: UserRole.sales1,
       ),
-      ('sales2', 'sales123') => const AppUser(
-        username: 'sales2',
-        role: UserRole.sales2,
-      ),
       _ => null,
     };
-    if (user == null) {
-      setState(() => error = 'Invalid username or password.');
-      return;
-    }
-    widget.onLogin(user);
+    if (user == null && (['admin', 'sales', 'sales1'].contains(username.toLowerCase()) || !RegExp(r'^[a-z0-9_]{3,32}
   }
 
   @override
@@ -742,7 +755,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                   'Business Intelligence',
                   'Cash Flow',
                   'Daily Reconciliation',
-                  'User Access Management',
+                  'Driver Management',
                 ].asMap().entries.map(
                   (entry) => ListTile(
                     selected: tab == entry.key,
@@ -1154,17 +1167,86 @@ class _UserAccessPage extends StatefulWidget {
 }
 
 class _UserAccessPageState extends State<_UserAccessPage> {
-  final ref = FirebaseFirestore.instance.collection('userAccess').doc('sales2');
+  final drivers = FirebaseFirestore.instance.collection('drivers');
   bool busy = false;
 
-  Future<void> changeAccess(bool enabled) async {
+  Future<void> addDriver() async {
+    final name = TextEditingController();
+    final username = TextEditingController();
+    final password = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(enabled ? 'Restore Sales2 access?' : 'Revoke Sales2 access?'),
-        content: Text(enabled
-            ? 'Sales2 can sign in again.'
-            : 'Connected Sales2 sessions will be signed out. Business records will remain unchanged.'),
+        title: const Text('Add driver — Sales2'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, decoration: const InputDecoration(labelText: 'Driver name')),
+          TextField(controller: username, decoration: const InputDecoration(labelText: 'Username')),
+          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password (minimum 12 characters)')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create')),
+        ],
+      ),
+    );
+    final n = name.text.trim();
+    final u = username.text.trim().toLowerCase();
+    final p = password.text;
+    name.dispose();
+    username.dispose();
+    password.dispose();
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    if (n.isEmpty || !RegExp(r'^[a-z0-9_]{3,32}$').hasMatch(u) ||
+        ['admin', 'sales', 'sales1'].contains(u) || p.length < 12) {
+      notify('Enter a name, unique username (3–32 letters, digits or underscores) and a password of at least 12 characters.');
+      return;
+    }
+    setState(() => busy = true);
+    FirebaseApp? secondary;
+    try {
+      secondary = await Firebase.initializeApp(name: 'driverProvisioning', options: Firebase.app().options);
+      final auth = FirebaseAuth.instanceFor(app: secondary);
+      final credential = await auth.createUserWithEmailAndPassword(email: '$u@drivers.inventorypro.invalid', password: p);
+      try {
+        await drivers.doc(credential.user!.uid).set({
+          'name': n, 'username': u, 'role': 'sales2', 'enabled': true,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {
+        await credential.user?.delete();
+        rethrow;
+      }
+      notify('Driver created. Share the username and password privately.');
+    } catch (error) {
+      notify('Driver creation failed: $error');
+    } finally {
+      try {
+        if (secondary != null) {
+          await FirebaseAuth.instanceFor(app: secondary).signOut();
+          await secondary.delete();
+        }
+      } finally {
+        if (mounted) {
+          setState(() => busy = false);
+        }
+      }
+    }
+  }
+
+  void notify(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> changeAccess(DocumentReference<Map<String, dynamic>> ref, bool enabled) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(enabled ? 'Allow driver access?' : 'Deny driver access?'),
+        content: const Text('Existing business records will remain unchanged.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm')),
@@ -1176,15 +1258,9 @@ class _UserAccessPageState extends State<_UserAccessPage> {
     }
     setState(() => busy = true);
     try {
-      await ref.set({
-        'enabled': enabled,
-        'updatedAt': FieldValue.serverTimestamp(),
-        'updatedBy': 'admin',
-      }, SetOptions(merge: true));
+      await ref.update({'enabled': enabled, 'updatedAt': FieldValue.serverTimestamp()});
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Access update failed: $error')));
-      }
+      notify('Access update failed: $error');
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -1193,32 +1269,29 @@ class _UserAccessPageState extends State<_UserAccessPage> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-    stream: ref.snapshots(includeMetadataChanges: true),
+  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: drivers.snapshots(includeMetadataChanges: true),
     builder: (context, snapshot) {
       if (snapshot.hasError) {
-        return const Center(child: Text('Unable to load access settings.'));
+        return const Center(child: Text('Unable to load drivers.'));
       }
       if (!snapshot.hasData) {
         return const Center(child: CircularProgressIndicator());
       }
-      final doc = snapshot.data!;
-      final enabled = !doc.exists || doc.data()?['enabled'] == true;
-      final verified = !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites;
-      return ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text('User Access Management', style: Theme.of(context).textTheme.headlineSmall),
+      final data = snapshot.data!;
+      final verified = !data.metadata.isFromCache && !data.metadata.hasPendingWrites;
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        Text('Driver Management', style: Theme.of(context).textTheme.headlineSmall),
+        FilledButton.icon(onPressed: busy || !verified ? null : addDriver, icon: const Icon(Icons.person_add), label: const Text('Add driver')),
+        if (!verified) const Text('Awaiting server confirmation'),
+        for (final doc in data.docs)
           Card(child: SwitchListTile(
-            secondary: const Icon(Icons.person_outline),
-            title: const Text('Sales2'),
-            subtitle: Text(!verified ? 'Awaiting server confirmation' : enabled ? 'Access enabled' : 'Access revoked'),
-            value: enabled,
-            onChanged: busy || !verified ? null : changeAccess,
+            title: Text(doc.data()['name']?.toString() ?? ''),
+            subtitle: Text('${doc.data()['username']} · Sales2'),
+            value: doc.data()['enabled'] == true,
+            onChanged: busy || !verified ? null : (enabled) => changeAccess(doc.reference, enabled),
           )),
-          const Text('Access changes do not delete reports, orders or other business records.'),
-        ],
-      );
+      ]);
     },
   );
 }
