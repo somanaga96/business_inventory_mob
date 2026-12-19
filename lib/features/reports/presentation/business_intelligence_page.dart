@@ -14,6 +14,11 @@ class BusinessIntelligencePage extends StatefulWidget {
   State<BusinessIntelligencePage> createState() => _BusinessIntelligencePageState();
 }
 
+String _reportQuantity(num units, Product? product) {
+  final size = product?.unitsPerTray;
+  return size == null ? '${units.toStringAsFixed(2)} units' : '${(units / size).toStringAsFixed(2)} trays';
+}
+
 class _Insight {
   double revenue = 0, cost = 0, due = 0, purchases = 0;
   int units = 0, unknownCost = 0;
@@ -252,7 +257,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
         if (isSale) daily.update(day(date), (v) => v + saleValue(d), ifAbsent: () => saleValue(d));
       }
       void open(String title, List<Map<String, dynamic>> data, {bool financial = false}) {
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _InsightDetails(title: title, period: '${dateLabel(from)} - ${dateLabel(to)}', data: data, financial: financial, export: (rows) => exportRows(rows, title: title))));
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _InsightDetails(title: title, period: '${dateLabel(from)} - ${dateLabel(to)}', data: data, products: widget.products, financial: financial, export: (rows) => exportRows(rows, title: title))));
       }
       List<Map<String, dynamic>> byCustomer(String id, {bool history = false}) => (history ? allMatching : matching).where((d) => key(field(d, 'type')) == 'sale' && '${key(field(d, 'party'))} | ${key(field(d, 'city'))}' == id).toList();
       List<Map<String, dynamic>> byProduct(String id) => matching.where((d) => d['_pid'] == id).toList();
@@ -350,16 +355,16 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
         case 'Products':
         case 'Purchase planning':
           final items = widget.products.where((p) => (category == null || p.category == category) && (product == null || p.id == product)).toList();
-          items.sort((a, b) => (productStats[b.id]?.units ?? 0).compareTo(productStats[a.id]?.units ?? 0));
+          items.sort((a, b) => ((productStats[b.id]?.units ?? 0) / (b.unitsPerTray ?? 1)).compareTo((productStats[a.id]?.units ?? 0) / (a.unitsPerTray ?? 1)));
           for (final p in items) {
             final v = productStats[p.id] ?? _Insight();
             final rate = v.units / observedDays;
             final cover = rate > 0 ? (p.quantity > 0 ? p.quantity : 0) / rate : null;
             final needed = (rate * targetDays - p.quantity).ceil().clamp(0, 1000000000);
             if (section == 'Products') {
-              line(p.nameFor(widget.language), '${v.units} sold · Current stock ${p.quantity}\n${rate.toStringAsFixed(2)} units/day · Purchases ${money(v.purchases)}', money(v.revenue), data: () => byProduct(p.id));
+              line(p.nameFor(widget.language), '${_reportQuantity(v.units, p)} sold · Current stock ${_reportQuantity(p.quantity, p)}\n${_reportQuantity(rate, p)}/day · Purchases ${money(v.purchases)}', money(v.revenue), data: () => byProduct(p.id));
             } else {
-              line(p.nameFor(widget.language), 'Current stock ${p.quantity} · ${rate.toStringAsFixed(2)} units/day\n${cover == null ? 'No observed demand' : '${cover.toStringAsFixed(1)} days of stock'}', rate > 0 ? 'Buy $needed' : 'Review', data: () => byProduct(p.id), metric: needed.toDouble());
+              line(p.nameFor(widget.language), 'Current stock ${_reportQuantity(p.quantity, p)} · ${_reportQuantity(rate, p)}/day\n${cover == null ? 'No observed demand' : '${cover.toStringAsFixed(1)} days of stock'}', rate > 0 ? 'Buy ${_reportQuantity(needed, p)}' : 'Review', data: () => byProduct(p.id), metric: needed / (p.unitsPerTray ?? 1));
             }
           }
           break;
@@ -541,9 +546,10 @@ class _InsightPainter extends CustomPainter {
 }
 
 class _InsightDetails extends StatefulWidget {
-  const _InsightDetails({required this.title, required this.period, required this.data, required this.export, this.financial = false});
+  const _InsightDetails({required this.title, required this.period, required this.data, required this.export, required this.products, this.financial = false});
   final String title, period;
   final bool financial;
+  final List<Product> products;
   final List<Map<String, dynamic>> data;
   final Future<void> Function(List<List<String>>) export;
   @override
@@ -553,6 +559,14 @@ class _InsightDetails extends StatefulWidget {
 class _InsightDetailsState extends State<_InsightDetails> {
   late String mode = widget.financial ? 'Movements' : 'Orders';
   String field(Map<String, dynamic> d, String k) => (d[k] ?? '').toString();
+  String quantity(Map<String, dynamic> d) {
+    final units = d['quantity'] ?? d['purchaseQuantity'];
+    if (units is! num) return '';
+    for (final p in widget.products) {
+      if (p.id == field(d, 'productId')) return _reportQuantity(units, p);
+    }
+    return _reportQuantity(units, null);
+  }
   String date(Map<String, dynamic> d) {
     final stamp = d['transactionDate'] ?? d['createdAt'];
     if (stamp is! Timestamp) return '';
@@ -572,8 +586,8 @@ class _InsightDetailsState extends State<_InsightDetails> {
       trend.update(date(d), (value) => value + amount(d), ifAbsent: () => amount(d));
     }
     final rows = <List<String>>[
-      ['Date', 'Type', 'Description', 'Party', 'Amount'],
-      for (final d in data) [date(d), field(d, 'type'), field(d, 'productName'), field(d, 'party'), amount(d).toStringAsFixed(2)],
+      ['Date', 'Type', 'Description', 'Party', 'Qty / trays', 'Amount'],
+      for (final d in data) [date(d), field(d, 'type'), field(d, 'productName'), field(d, 'party'), quantity(d), amount(d).toStringAsFixed(2)],
     ];
     return Scaffold(appBar: AppBar(title: Text(widget.title)), body: SafeArea(child: ResponsivePage(children: [
       Text(widget.period),
@@ -585,7 +599,7 @@ class _InsightDetailsState extends State<_InsightDetails> {
       ]),
       OutlinedButton.icon(onPressed: () => widget.export(rows), icon: const Icon(Icons.download), label: const Text('Export details')),
       if (data.isEmpty) const Text('No matching transactions'),
-      if (mode == 'Movements') for (final d in data) Card(child: ListTile(title: Text(field(d, 'productName')), subtitle: Text('${date(d)} · ${field(d, 'type')} · ${field(d, 'party')}'), trailing: Text(money(amount(d))))),
+      if (mode == 'Movements') for (final d in data) Card(child: ListTile(title: Text(field(d, 'productName')), subtitle: Text('${date(d)} · ${field(d, 'type')} · ${field(d, 'party')} · ${quantity(d)}'), trailing: Text(money(amount(d))))),
       if (mode == 'Table') SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: rows.first.map((v) => DataColumn(label: Text(v))).toList(), rows: rows.skip(1).map((r) => DataRow(cells: r.map((v) => DataCell(Text(v))).toList())).toList())),
       if (mode == 'Bar' || mode == 'Pie' || mode == 'Trend') _InsightChart(mode: mode, pieAllowed: data.every((d) => amount(d) >= 0), values: mode == 'Trend' ? {for (final k in (trend.keys.toList()..sort())) k: trend[k]!} : groups),
     ])));
@@ -611,7 +625,7 @@ class _InsightDetailsState extends State<_InsightDetails> {
     }
     final total = sales.fold<double>(0, (v, d) => v + saleValue(d));
     final due = sales.fold<double>(0, (v, d) => v + saleDue(d));
-    final rows = <List<String>>[['Date', 'Type', 'Bill', 'Customer', 'City', 'Product', 'Quantity', 'Unit price', 'Amount', 'Current due'], for (final d in widget.data) [date(d), field(d, 'type'), field(d, 'note'), field(d, 'party'), field(d, 'city'), field(d, 'productName'), field(d, 'quantity'), field(d, 'unitPrice'), saleValue(d).toStringAsFixed(2), sale(d) ? saleDue(d).toStringAsFixed(2) : '']];
+    final rows = <List<String>>[['Date', 'Type', 'Bill', 'Customer', 'City', 'Product', 'Quantity (units)', 'Qty / trays', 'Unit price', 'Amount', 'Current due'], for (final d in widget.data) [date(d), field(d, 'type'), field(d, 'note'), field(d, 'party'), field(d, 'city'), field(d, 'productName'), field(d, 'quantity'), quantity(d), field(d, 'unitPrice'), saleValue(d).toStringAsFixed(2), sale(d) ? saleDue(d).toStringAsFixed(2) : '']];
     final ranked = groups.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     return Scaffold(appBar: AppBar(title: Text(widget.title)), body: SafeArea(child: ResponsivePage(children: [
       Text(widget.period),
@@ -624,13 +638,13 @@ class _InsightDetailsState extends State<_InsightDetails> {
         title: Text(field(entry.value.first, 'party')),
         subtitle: Text('${date(entry.value.first)} · ${field(entry.value.first, 'city')} · ${field(entry.value.first, 'note')}'),
         trailing: Text(money(entry.value.fold<double>(0, (v,d) => v + saleValue(d)))),
-        children: [for (final d in entry.value) ListTile(title: Text(field(d, 'productName')), subtitle: Text('${field(d, 'quantity')} × ${field(d, 'unitPrice')} · Due ${money(saleDue(d))}'), trailing: Text(money(saleValue(d)))), ListTile(title: const Text('Current paid / due'), subtitle: Text('${money(entry.value.fold<double>(0, (v,d) => v + saleValue(d) - saleDue(d)))} / ${money(entry.value.fold<double>(0, (v,d) => v + saleDue(d)))}'))],
+        children: [for (final d in entry.value) ListTile(title: Text(field(d, 'productName')), subtitle: Text('${quantity(d)} · Unit price ${field(d, 'unitPrice')} · Due ${money(saleDue(d))}'), trailing: Text(money(saleValue(d)))), ListTile(title: const Text('Current paid / due'), subtitle: Text('${money(entry.value.fold<double>(0, (v,d) => v + saleValue(d) - saleDue(d)))} / ${money(entry.value.fold<double>(0, (v,d) => v + saleDue(d)))}'))],
       )),
       if (mode == 'Customers' || mode == 'Cities' || mode == 'Products') for (final entry in ranked) Card(child: ListTile(title: Text(entry.key), trailing: Text(money(entry.value)), onTap: () {
         final filtered = sales.where((d) => (mode == 'Customers' ? '${field(d, 'party')} · ${field(d, 'city')}' : mode == 'Cities' ? field(d, 'city') : field(d, 'productName')) == entry.key).toList();
-        Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _InsightDetails(title: entry.key, period: widget.period, data: filtered, export: widget.export)));
+        Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _InsightDetails(title: entry.key, period: widget.period, data: filtered, products: widget.products, export: widget.export)));
       })),
-      if (mode == 'Movements') for (final d in widget.data) ListTile(title: Text(field(d, 'productName')), subtitle: Text('${date(d)} · ${field(d, 'type')} · Qty ${field(d, 'quantity')}'), trailing: Text(money(saleValue(d)))),
+      if (mode == 'Movements') for (final d in widget.data) ListTile(title: Text(field(d, 'productName')), subtitle: Text('${date(d)} · ${field(d, 'type')} · Qty ${quantity(d)}'), trailing: Text(money(saleValue(d)))),
       if (mode == 'Payments') for (final d in sales) ...[
         if (d['initialPaidAmount'] is num) ListTile(title: Text(field(d, 'party')), subtitle: Text('${date(d)} · Initial payment'), trailing: Text(money((d['initialPaidAmount'] as num).toDouble()))),
         if (d['creditPayments'] is List) for (final payment in d['creditPayments'] as List) if (payment is Map && payment['amount'] is num) ListTile(title: Text(field(d, 'party')), subtitle: Text('Repayment · ${payment['date'] is Timestamp ? (payment['date'] as Timestamp).toDate().toLocal().toString() : 'Date unavailable'}'), trailing: Text(money((payment['amount'] as num).toDouble()))),
