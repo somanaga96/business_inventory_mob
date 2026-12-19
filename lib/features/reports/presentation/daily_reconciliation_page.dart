@@ -413,9 +413,20 @@ class _DriverFormState extends State<_DriverForm> {
                   leading: Icon(entry.$2.value.every(validAmount)
                       ? Icons.check_circle_outline : Icons.edit_note),
                   title: Text(entry.$2.key),
-                  subtitle: Text(entry.$2.value.every(validAmount)
-                      ? summaries[entry.$1]
-                      : '${entry.$2.value.where(validAmount).length}/${entry.$2.value.length} entered'),
+                  subtitle: Text(
+                    '${entry.$2.value.where(validAmount).length}/${entry.$2.value.length} entered',
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        entry.$2.value.any(validAmount) ? summaries[entry.$1] : '—',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.unfold_more, size: 18),
+                    ],
+                  ),
                   childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                   children: [
                     for (final key in entry.$2.value) amountField(key),
