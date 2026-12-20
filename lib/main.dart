@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'core/theme/app_theme.dart';
+import 'features/reports/presentation/supplier_debt_page.dart';
 import 'core/services/app_session.dart';
 import 'core/services/thermal_receipt_printer.dart';
 import 'firebase/firebase_options.dart';
@@ -677,6 +678,7 @@ class _InventoryHomeState extends State<InventoryHome> {
         CashFlowPage(controller: controller),
         const DailyReconciliationPage(admin: true),
         const _UserAccessPage(),
+        const SupplierDebtPage(),
       ];
       return Scaffold(
         appBar: AppBar(
@@ -824,6 +826,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                   'Cash Flow',
                   'Daily Reconciliation',
                   'Driver Management',
+                  'Supplier Debt',
                 ].asMap().entries.map(
                   (entry) => ListTile(
                     selected: tab == entry.key,
@@ -849,6 +852,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                         Icons.account_balance_wallet_outlined,
                         Icons.fact_check_outlined,
                         Icons.manage_accounts_outlined,
+                        Icons.local_shipping_outlined,
                       ][entry.key],
                       color: tab == entry.key ? primary : null,
                     ),
@@ -1106,8 +1110,9 @@ class _InventoryHomeState extends State<InventoryHome> {
     String party,
     String city,
     String note,
-    DateTime date,
-  ) async {
+    DateTime date, {
+    int? supplierPaidPaise,
+  }) async {
     if (quantity <= 0) return;
     await controller.recordTransaction(
       product: product,
@@ -1118,6 +1123,7 @@ class _InventoryHomeState extends State<InventoryHome> {
       city: city,
       note: note,
       date: date,
+      supplierPaidPaise: supplierPaidPaise,
     );
   }
 
