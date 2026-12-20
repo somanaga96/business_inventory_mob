@@ -161,7 +161,24 @@ class _InventoryProAppState extends State<InventoryProApp> {
           final driver = data['username'];
           final verifier = data['verifier'];
           if (driver is String && verifier is String &&
-              RegExp(r'^[a-z0-9_]{3,32}
+              RegExp(r'^[a-z0-9_]{3,32}$').hasMatch(driver) &&
+              !['admin', 'sales', 'sales1'].contains(driver)) {
+            final snapshot = await driverAccess(driver).get(
+              const GetOptions(source: Source.server),
+            );
+            if (snapshot.data()?['enabled'] == true &&
+                snapshot.data()?['passwordHash'] == verifier) {
+              username = driver;
+            } else {
+              await driverSession.delete(key: driverSessionKey);
+              accessMessage = 'Driver access revoked or credentials changed.';
+            }
+          }
+        }
+      } catch (_) {
+        accessMessage = 'Connect to the internet to verify your session.';
+      }
+    }
     try {
       await _setScreenSecurity(username != null && !['admin', 'sales', 'sales1'].contains(username));
     } on PlatformException {
