@@ -1,4 +1,5 @@
 import '../../../app_exports.dart';
+import '../../reports/presentation/supplier_debt_page.dart';
 
 import 'package:excel_plus/excel_plus.dart' as xlsx;
 import 'package:pdf/widgets.dart' as pw;
@@ -23,6 +24,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   DateTime to = DateTime.now();
   String query = '';
   int tab = 0;
+  int paymentFilter = 0;
   final searchController = TextEditingController();
 
   @override
@@ -65,6 +67,26 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   double _total(Map<String, dynamic> d) {
     final exact = d['purchaseAmountPaise'];
     return _isPurchase(d) && exact is num ? exact / 100 : _qty(d) * _price(d);
+  }
+  int _initialPaise(Map<String, dynamic> d) => (d['supplierInitialPaidPaise'] as num?)?.round() ?? (_total(d) * 100).round();
+  int _paidPaise(Map<String, dynamic> d) {
+    final payments = d['supplierPayments'];
+    return _initialPaise(d) + (payments is List ? payments.whereType<Map>().fold<int>(0, (runningTotal, p) => runningTotal + ((p['paise'] as num?)?.round() ?? 0)) : 0);
+  }
+  int _duePaise(Map<String, dynamic> d) => (_total(d) * 100).round() - _paidPaise(d);
+  String _money(int paise) => (paise / 100).toStringAsFixed(2);
+  int _status(Map<String, dynamic> d) => _duePaise(d) <= 0 ? 1 : _paidPaise(d) > 0 ? 2 : 3;
+  List<String> get _statuses => [_text('All', 'அனைத்தும்'), _text('Paid', 'செலுத்தியது'), _text('Partial', 'பகுதி'), _text('Unpaid', 'செலுத்தவில்லை')];
+  Widget _paymentSummary(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final paid = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _paidPaise(doc.data()));
+    final due = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _duePaise(doc.data()));
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Wrap(spacing: 16, runSpacing: 4, children: [
+        Text('${_text('Paid', 'செலுத்தியது')}: ${_money(paid)}', style: TextStyle(color: Theme.of(context).brightness == Brightness.dark ? Colors.green.shade200 : Colors.green.shade900)),
+        Text('${_text('Pending', 'நிலுவை')}: ${_money(due)}', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ]),
+    );
   }
   bool _isPurchase(Map<String, dynamic> d) =>
       '${d['type'] ?? d['recordType'] ?? ''}'.toLowerCase() == 'purchase';
@@ -386,6 +408,11 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
           ),
         );
       }
+      if (tab == 0) {
+        final paid = transactions.fold<int>(0, (runningTotal, doc) => runningTotal + _paidPaise(doc.data()));
+        final due = transactions.fold<int>(0, (runningTotal, doc) => runningTotal + _duePaise(doc.data()));
+        bytes.addAll(g.text('Paid: ${_money(paid)} Pending: ${_money(due)}'));
+      }
       final dailyTotal = transactions.fold<double>(
         0,
         (total, doc) => total + _total(doc.data()),
@@ -420,6 +447,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       'Quantity',
       'Unit cost',
       'Total',
+      if (tab == 0) ...['Initial paid', 'Later payments', 'Total paid', 'Pending', 'Payment status'],
       'Supplier',
       'City/Village',
       'Note',
@@ -435,6 +463,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         _qty(d),
         _price(d),
         _total(d),
+        if (tab == 0) ...[_initialPaise(d) / 100, (_paidPaise(d) - _initialPaise(d)) / 100, _paidPaise(d) / 100, _duePaise(d) / 100, ['All', 'Paid', 'Partial', 'Unpaid'][_status(d)]],
         '${d['party'] ?? ''}',
         '${d['city'] ?? ''}',
         '${d['note'] ?? ''}',
@@ -494,6 +523,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     final rows = _rows(docs);
     pdf.addPage(
       pw.MultiPage(
+        pageFormat: tab == 0 ? PdfPageFormat.a4.landscape : PdfPageFormat.a4,
         build: (_) => [
           pw.Text(
             '$reportName history: ${_date(from)} to ${_date(to)}',
@@ -563,6 +593,9 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     final qty = _qty(data);
     final price = _price(data);
     final total = _total(data);
+    final purchase = _isPurchase(data);
+    final linked = purchase && data['supplierInitialPaidPaise'] != null;
+    final pending = purchase && _duePaise(data) > 0;
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final base = code == 'B' ? Colors.green : code == 'S' ? Colors.blue : code == 'E' ? Colors.red : Colors.deepOrange;
@@ -577,6 +610,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         Expanded(flex: 5, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(_productName(data), style: const TextStyle(fontWeight: FontWeight.w700)),
           Text('$qty × ${price.toStringAsFixed(2)}', style: Theme.of(context).textTheme.bodySmall),
+          if (purchase) Text(_statuses[_status(data)], style: TextStyle(color: pending ? scheme.error : color, fontSize: 11)),
         ])),
         const SizedBox(width: 6),
         Tooltip(message: code == 'B' ? 'Buy' : code == 'S' ? 'Sale' : code == 'E' ? 'Expense' : 'Loss', child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(7)), child: Text(code, style: TextStyle(color: color, fontWeight: FontWeight.bold)))),
@@ -590,7 +624,15 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         if (velocity < -30) setState(() => expandedId = doc.id);
         if (velocity > 30 && open) setState(() => expandedId = null);
       }, child: InkWell(onTap: () => setState(() => expandedId = open ? null : doc.id), child: content)),
-      if (open) Wrap(alignment: WrapAlignment.end, children: [
+      if (pending) _paymentSummary([doc]),
+      if (linked && (pending || open)) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Align(alignment: Alignment.centerLeft, child: Text('${data['party']} · ${data['city']}'))),
+      if (linked && (pending || open)) TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(_text('Supplier Debt', 'வழங்குநர் கடன்'))), body: SupplierDebtPage(purchaseId: doc.id)))), icon: const Icon(Icons.account_balance_wallet_outlined), label: Text(_text('View linked debt / Add payment', 'கடன் விவரம் / பணம் செலுத்து'))),
+      if (open && linked) ...[
+        ListTile(dense: true, title: Text(_text('Initial payment', 'முதல் செலுத்துதல்')), trailing: Text(_money(_initialPaise(data)))),
+        ListTile(dense: true, title: Text(_text('Later payments', 'பின்னர் செலுத்தியது')), trailing: Text(_money(_paidPaise(data) - _initialPaise(data)))),
+        if (data['supplierPayments'] is List) for (final payment in (data['supplierPayments'] as List).whereType<Map>()) ListTile(dense: true, title: Text(payment['date'] is Timestamp ? _date((payment['date'] as Timestamp).toDate()) : 'Unknown date'), trailing: Text(_money((payment['paise'] as num?)?.round() ?? 0))),
+      ],
+      if (open && !linked) Wrap(alignment: WrapAlignment.end, children: [
         TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
         TextButton.icon(style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: () { setState(() => expandedId = null); _deleteMovement(doc); }, icon: const Icon(Icons.delete_outline), label: Text(_text('Delete', 'நீக்கு'))),
       ]),
@@ -607,9 +649,10 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
           (snapshot.data?.docs ?? []).where((doc) {
             final d = doc.data();
             final search =
-                '${d['productName'] ?? ''} ${d['party'] ?? ''} ${d['note'] ?? ''}'
+                '${d['productName'] ?? ''} ${d['party'] ?? ''} ${d['city'] ?? ''} ${d['note'] ?? ''}'
                     .toLowerCase();
             return _matchesTab(d) &&
+                (tab != 0 || paymentFilter == 0 || _status(d) == paymentFilter) &&
                 search.contains(query.toLowerCase());
           }).toList()..sort(
             (a, b) => (_when(b.data()) ?? DateTime(0)).compareTo(
@@ -691,6 +734,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             ),
           ),
           const SizedBox(height: 14),
+          if (tab == 0) Wrap(spacing: 6, children: [for (var i = 0; i < _statuses.length; i++) ChoiceChip(label: Text(_statuses[i]), selected: paymentFilter == i, onSelected: (_) => setState(() => paymentFilter = i))]),
+          if (tab == 0) Text(_text('Paid and pending are current balances of purchases in the selected dates, not cash paid during those dates.', 'தேர்ந்தெடுத்த தேதிகளின் கொள்முதலுக்கான தற்போதைய செலுத்திய மற்றும் நிலுவைத் தொகை.')),
           Card(
             child: ListTile(
               leading: const Icon(Icons.shopping_bag_outlined, color: primary),
@@ -705,6 +750,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               ),
             ),
           ),
+          if (tab == 0) _paymentSummary(docs),
           const SizedBox(height: 10),
           if (snapshot.hasError)
             Card(
@@ -753,7 +799,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 key: PageStorageKey('purchase-history-$tab-${day.toIso8601String()}'),
                 initiallyExpanded: false,
                 title: Text(_date(day), style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text('${entries.length} ${_text('transactions', 'பதிவுகள்')}'),
+                subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${entries.length} ${_text('transactions', 'பதிவுகள்')}'), if (tab == 0) _paymentSummary(entries)]),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
