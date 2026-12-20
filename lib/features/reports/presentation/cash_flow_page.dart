@@ -33,7 +33,15 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
           else if(at!=null&&!at.isBefore(start)){incomplete=true;}
           final payments=d['creditPayments'];
           if(payments is List){for(final payment in payments){if(payment is Map){final paidAt=_cashTime(payment['date']);if(paidAt==null){incomplete=true;}add(paidAt,'Credit collections',label,_cashCents(payment['amount']),doc.id);}}}
-        }else if(type=='purchase'||type=='expense'){add(at,type=='purchase'?'Purchases':'Expenses',label,-total,doc.id);}
+        }else if(type=='purchase'){
+          add(at,'Purchases',label,-((d['supplierInitialPaidPaise'] as num?)?.round() ?? total),doc.id);
+          final payments = d['supplierPayments'];
+          if (payments is List) {
+            for (final payment in payments) {
+              if (payment is Map) { add(_cashTime(payment['date']),'Purchases',label,-((payment['paise'] as num?)?.round() ?? 0),doc.id); }
+            }
+          }
+        }else if(type=='expense'){add(at,'Expenses',label,-total,doc.id);}
       }
       for(final doc in manualDocs){
         final d=doc.data();final at=_cashTime(d['at']);if(at==null||at.isBefore(start))continue;
