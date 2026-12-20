@@ -5,12 +5,12 @@ typedef _Doc = QueryDocumentSnapshot<Map<String, dynamic>>;
 
 int _number(Object? value) => value is num ? value.round() : 0;
 String _money(int paise) => 'Rs ${(paise / 100).toStringAsFixed(2)}';
-String _key(Map<String, dynamic> d) => '${d['party']}'.trim().toLowerCase() + '\u0000' + '${d['city']}'.trim().toLowerCase();
+String _key(Map<String, dynamic> d) => "${d['party'].toString().trim().toLowerCase()}\u0000${d['city'].toString().trim().toLowerCase()}";
 DateTime _date(Map<String, dynamic> d) => (d['transactionDate'] as Timestamp).toDate();
 String _day(DateTime d) => '${d.day}/${d.month}/${d.year}';
 int _paid(Map<String, dynamic> d) {
   final payments = d['supplierPayments'];
-  return _number(d['supplierInitialPaidPaise']) + (payments is List ? payments.whereType<Map>().fold<int>(0, (sum, p) => sum + _number(p['paise'])) : 0);
+  return _number(d['supplierInitialPaidPaise']) + (payments is List ? payments.whereType<Map>().fold<int>(0, (runningTotal, p) => runningTotal + _number(p['paise'])) : 0);
 }
 int _due(Map<String, dynamic> d) => _number(d['purchaseAmountPaise']) - _paid(d);
 
@@ -28,7 +28,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
   bool busy = false;
 
   Future<void> pay(List<_Doc> docs) async {
-    final balance = docs.fold<int>(0, (sum, doc) => sum + _due(doc.data()));
+    final balance = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
     String input = '';
     final confirmed = await showDialog<bool>(
       context: context,
@@ -115,7 +115,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
         cities.add('${d['city']}');
         groups.putIfAbsent(_key(d), () => []).add(doc);
       }
-      final total = groups.values.expand((docs) => docs).fold<int>(0, (sum, doc) => sum + _due(doc.data()));
+      final total = groups.values.expand((docs) => docs).fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
       final verified = !data.metadata.isFromCache && !data.metadata.hasPendingWrites;
       return ListView(padding: const EdgeInsets.all(16), children: [
         Text('Supplier Debt', style: Theme.of(context).textTheme.headlineSmall),
@@ -137,8 +137,8 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       return order == 0 ? a.id.compareTo(b.id) : order;
     });
     final first = docs.first.data();
-    final total = docs.fold<int>(0, (sum, doc) => sum + _number(doc.data()['purchaseAmountPaise']));
-    final paid = docs.fold<int>(0, (sum, doc) => sum + _paid(doc.data()));
+    final total = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _number(doc.data()['purchaseAmountPaise']));
+    final paid = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _paid(doc.data()));
     final due = total - paid;
     if (!settled && due <= 0) {
       return const SizedBox.shrink();
