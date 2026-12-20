@@ -102,7 +102,10 @@ class _DebtPageState extends State<DebtPage> {
       for (final doc in snapshot.data?.docs ?? []) {
         if (!_matches(doc.data())) continue;
         final bill = '${doc.data()['note'] ?? ''}'.trim();
-        if (bill.isNotEmpty) grouped.putIfAbsent(bill, () => []).add(doc);
+        final data = doc.data();
+        final date = _date(data)!;
+        final key = '${date.year}-${date.month}-${date.day}|${data['party']}|${data['city']}|$bill';
+        grouped.putIfAbsent(bill.isEmpty ? doc.id : key, () => []).add(doc);
       }
       final entries = grouped.entries.where((entry) => widget.showHistory || entry.value.any((doc) => _outstanding(doc.data()) > .005)).toList()
         ..sort((a, b) => (_date(b.value.first.data()) ?? DateTime(0)).compareTo(_date(a.value.first.data()) ?? DateTime(0)));
@@ -163,7 +166,7 @@ class _DebtPageState extends State<DebtPage> {
               Row(children: [
                 Icon(Icons.credit_score, color: color),
                 const SizedBox(width: 8),
-                Expanded(child: Text(entry.key, style: TextStyle(fontWeight: FontWeight.w800, color: color))),
+                Expanded(child: Text(data['note']?.toString() ?? 'Credit order', style: TextStyle(fontWeight: FontWeight.w800, color: color))),
                 const SizedBox(width: 8),
                 Text(open ? 'OPEN' : 'PAID', style: TextStyle(fontWeight: FontWeight.w800, color: color)),
               ]),
