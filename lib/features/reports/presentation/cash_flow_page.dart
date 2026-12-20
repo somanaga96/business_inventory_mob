@@ -38,7 +38,7 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
           final payments = d['supplierPayments'];
           if (payments is List) {
             for (final payment in payments) {
-              if (payment is Map) { add(_cashTime(payment['date']),'Purchases',label,-((payment['paise'] as num?)?.round() ?? 0),doc.id); }
+              if (payment is Map) { add(_cashTime(payment['date']),'Supplier repayments',label,-((payment['paise'] as num?)?.round() ?? 0),doc.id); }
             }
           }
         }else if(type=='expense'){add(at,'Expenses',label,-total,doc.id);}
@@ -182,7 +182,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
               if (canEdit) {
                 setState(() => expandedMovement = opened ? null : key);
               } else {
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.kind == 'Purchases' ? 'Edit in Purchase History' : e.kind == 'Credit collections' ? 'Manage in Credit details' : 'Edit in Order History')));
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.kind == 'Supplier repayments' ? 'Manage in Supplier Debt' : e.kind == 'Purchases' ? 'Edit in Purchase History' : e.kind == 'Credit collections' ? 'Manage in Credit details' : 'Edit in Order History')));
               }
             },
             title: Text(e.kind),
@@ -220,14 +220,14 @@ class _CashFlowPageState extends State<CashFlowPage> {
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Export failed')));}
   }
   List<Widget> financialReport(List<QueryDocumentSnapshot<Map<String,dynamic>>> docs, List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs, DateTime from, DateTime until) {
-    const labels = ['Purchase', 'Sales', 'Business expenses', 'Stock loss', 'Own withdrawals'];
+    const labels = ['Purchase value', 'Sales value', 'Business expenses', 'Stock loss', 'Own withdrawals', 'Initial supplier payments', 'Supplier repayments', 'Initial sales receipts', 'Credit collections', 'Cash additions'];
     final groups = <DateTime, List<int>>{};
     final expenses = <_Movement>[];
-    final totals = List<int>.filled(5, 0);
+    final totals = List<int>.filled(labels.length, 0);
     bool inRange(DateTime? at) => at != null && !at.isBefore(from) && at.isBefore(until);
     void add(DateTime at, int kind, int amount) {
       final key = cumulativeMode == 'Monthly' && tab == 'Cumulative' ? DateTime(at.year, at.month) : day(at);
-      groups.putIfAbsent(key, () => List<int>.filled(5, 0))[kind] += amount;
+      groups.putIfAbsent(key, () => List<int>.filled(labels.length, 0))[kind] += amount;
       totals[kind] += amount;
     }
     for (final doc in docs) {
@@ -235,6 +235,28 @@ class _CashFlowPageState extends State<CashFlowPage> {
       final at = time(d['transactionDate']) ?? time(d['createdAt']);
       final type = '${d['type'] ?? d['recordType'] ?? ''}'.trim().toLowerCase();
       final kind = switch (type) {'purchase' => 0, 'sale' => 1, 'expense' => 2, 'damage' || 'stolen' => 3, _ => -1};
+      if (tab != 'Expenses') {
+        if (type == 'purchase' || type == 'sale') {
+          final exact = d['purchaseAmountPaise'];
+          final value = type == 'purchase' && exact is num ? exact.round() : cents(((d['quantity'] ?? d['purchaseQuantity']) as num? ?? 0) * ((d['unitPrice'] ?? d['buyPrice']) as num? ?? 0));
+          if (inRange(at)) {
+            if (type == 'purchase') {
+              add(at!, 5, (d['supplierInitialPaidPaise'] as num?)?.round() ?? value);
+            } else if (d['initialPaidAmount'] is num || d['isCredit'] != true) {
+              add(at!, 7, d['initialPaidAmount'] is num ? cents(d['initialPaidAmount']) : value);
+            }
+          }
+          final payments = d[type == 'purchase' ? 'supplierPayments' : 'creditPayments'];
+          if (payments is List) {
+            for (final payment in payments.whereType<Map>()) {
+              final paidAt = time(payment['date']);
+              if (inRange(paidAt)) {
+                add(paidAt!, type == 'purchase' ? 6 : 8, type == 'purchase' ? (payment['paise'] as num?)?.round() ?? 0 : cents(payment['amount']));
+              }
+            }
+          }
+        }
+      }
       if (!inRange(at) || kind < 0 || (tab == 'Expenses' && kind != 2)) {
         continue;
       }
@@ -255,6 +277,9 @@ class _CashFlowPageState extends State<CashFlowPage> {
       final at = time(d['at']);
       final amount = d['amount'];
       final label = '${d['reason'] ?? 'Withdrawal'}';
+      if (tab != 'Expenses' && d['kind'] == 'Add cash' && inRange(at) && amount is num) {
+        add(at!, 9, amount.round());
+      }
       if (d['kind'] != 'Withdraw cash' || !inRange(at) || amount is! num || amount <= 0 || (tab == 'Expenses' && !label.toLowerCase().contains(expenseQuery.toLowerCase()))) {
         continue;
       }
@@ -268,13 +293,20 @@ class _CashFlowPageState extends State<CashFlowPage> {
     final rows = expenseTab
         ? <List<String>>[['Date','Type','Description','Amount'], for (final e in expenses) [date(e.at), e.kind, e.label, money(-e.amount)], ['Total','','',money(totals[2]+totals[4])]]
         : <List<String>>[['Date',...labels], for (final d in dates) [date(d), ...groups[d]!.map(money)], ['Total',...totals.map(money)]];
-    final deductions = [totals[0], totals[2], totals[3], totals[4]];
+    final deductions = [totals[5], totals[6], totals[2], totals[4]];
+    int cashIn(List<int> values) => values[7] + values[8] + values[9];
+    int cashOut(List<int> values) => values[5] + values[6] + values[2] + values[4];
     return [
-      const Text('Financial activity for the selected dates, independent of cash tracking start. Sales include credit.'),
+      const Text('Financial activity for selected dates, independent of cash tracking start. Purchase and sales values include credit; cash totals use dated payments. Legacy credit receipts without payment details may be incomplete.'),
       if (expenseTab) TextField(onChanged: (value) => setState(() => expenseQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search expenses or withdrawals')),
       Card(child: Column(children: [
-        for (final i in (expenseTab ? [2,4] : [0,1,2,3,4])) metric(labels[i], totals[i]),
+        for (final i in (expenseTab ? [2,4] : List<int>.generate(labels.length, (i) => i))) metric(labels[i], totals[i]),
         metric('Expenses + withdrawals', totals[2]+totals[4]),
+        if (!expenseTab) ...[
+          metric('Actual cash in', cashIn(totals)),
+          metric('Actual cash out', cashOut(totals)),
+          metric('Net cash movement', cashIn(totals) - cashOut(totals)),
+        ],
       ])),
       if (!expenseTab) Wrap(spacing: 6, children: [
         for (final mode in ['Daily','Monthly','Table','Bar','Pie']) ChoiceChip(label: Text(mode), selected: cumulativeMode == mode, onSelected: (_) => setState(() => cumulativeMode = mode)),
@@ -285,7 +317,12 @@ class _CashFlowPageState extends State<CashFlowPage> {
           title: Text(!expenseTab && cumulativeMode == 'Monthly' ? '${d.month}/${d.year}' : date(d)),
           subtitle: expenseTab ? Text(money(groups[d]![2]+groups[d]![4])) : null,
           children: [
-            for (final i in (expenseTab ? [2,4] : [0,1,2,3,4])) metric(labels[i], groups[d]![i]),
+            for (final i in (expenseTab ? [2,4] : List<int>.generate(labels.length, (i) => i))) metric(labels[i], groups[d]![i]),
+            if (!expenseTab) ...[
+              metric('Actual cash in', cashIn(groups[d]!)),
+              metric('Actual cash out', cashOut(groups[d]!)),
+              metric('Net cash movement', cashIn(groups[d]!) - cashOut(groups[d]!)),
+            ],
             if (expenseTab) for (final e in expenses.where((e) => day(e.at) == d)) movementTile(e),
           ],
         )),
@@ -297,9 +334,9 @@ class _CashFlowPageState extends State<CashFlowPage> {
         ],
       ],
       if (!expenseTab && cumulativeMode == 'Pie') ...[
-        const Text('Purchase, expenses, stock loss and withdrawals (not cash outflow)'),
+        const Text('Actual cash outflow breakdown'),
         _CashGraph(values: deductions.map((v) => v.toDouble()).toList(), mode: 'Pie'),
-        for (var i = 0; i < deductions.length; i++) ListTile(leading: Icon(Icons.circle, color: Colors.primaries[i]), title: Text(labels[[0,2,3,4][i]]), trailing: Text(money(deductions[i]))),
+        for (var i = 0; i < deductions.length; i++) ListTile(leading: Icon(Icons.circle, color: Colors.primaries[i]), title: Text(labels[[5,6,2,4][i]]), trailing: Text(money(deductions[i]))),
       ],
       OutlinedButton.icon(onPressed: () => export(rows), icon: const Icon(Icons.download), label: const Text('Export PDF / Excel / CSV')),
     ];
@@ -348,7 +385,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
       final pages=math.max(1,(selected.length/25).ceil()),current=page.clamp(0,math.max(1,(selected.length/25).ceil())-1).toInt();
       return ResponsivePage(children:[
         const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),
-        Card(color:primary,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Estimated money in hand',style:TextStyle(color:Colors.white)),Text(money(balance),style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold)),Text('Tracking since ${date(start)}',style:const TextStyle(color:Colors.white))]))),
+        Card(color:primary,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Current estimated money in hand',style:TextStyle(color:Colors.white)),Text(money(balance),style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold)),Text('Tracking since ${date(start)}',style:const TextStyle(color:Colors.white))]))),
         const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
         if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
@@ -405,7 +442,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
         Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Cumulative'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;}))]),
         if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until),
         if(!unavailable && tab=='Overview')...[
-          Card(child:Column(children:[metric(isToday?'Opening balance today':'Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),if(isToday)metric('Today alone cash in hand',incoming-outgoing),metric(isToday?'Cash in hand today':'Cash in hand overall',running)])),
+          Card(child:Column(children:[metric(isToday?'Opening balance today':'Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),if(isToday)metric('Today alone cash in hand',incoming-outgoing),metric(isToday?'Cash in hand today':'Closing cash for selected period',running)])),
           Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
           OutlinedButton(onPressed:busy?null:()=>input('Verification',expected:balance),child:const Text('Verify money in hand')),
           if(checks.isNotEmpty)Card(child:Column(children:[ListTile(title:const Text('Last verification'),subtitle:Text(time(checks.first['at'])!.toString())),metric('Actual cash',(checks.first['amount'] as num).toInt()),metric('Difference at verification',(checks.first['amount'] as num).toInt()-(checks.first['expected'] as num).toInt())])),
