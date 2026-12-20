@@ -6,6 +6,7 @@ on:
     paths:
       - 'lib/**'
       - 'web/**'
+      - 'hosting-demo/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - '.github/workflows/deploy-web.yml'
@@ -33,10 +34,8 @@ jobs:
       - run: flutter analyze --fatal-infos --fatal-warnings
       - name: Check web compilation
         run: flutter build web --release
-      - name: Preview deployment safety gate
-        run: |
-          echo "Web compilation check only."
-          echo "Hosting is disabled until isolated Firebase configuration and server-side access controls are configured."
+      - name: Confirm isolated deployment
+        run: echo 'Only standalone fictional demo will be deployed, not the Flutter production bundle.'
 
   verify-hosting-auth:
     needs: preview
@@ -54,12 +53,9 @@ jobs:
           workload_identity_provider: projects/679650085346/locations/global/workloadIdentityPools/inventorypro-github/providers/github-actions
           service_account: inventorypro-hosting-deploy@inventory-management-6e911.iam.gserviceaccount.com
           token_format: access_token
-      - name: Prepare isolated hosting status page
+      - name: Prepare isolated demo hosting configuration
         run: |
-          mkdir -p hosting-status
-          cat > hosting-status/index.html <<'EOF'
-          <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>InventoryPro Preview</title><body style="font:16px system-ui;max-width:640px;margin:64px auto;padding:24px"><h1>InventoryPro</h1><h2>Hosting connection established</h2><p>The application preview is not ready yet. No production database is connected to this page.</p></body></html>
-          EOF
-          printf '%s\n' '{"hosting":{"site":"inventory-management-6e911","public":"hosting-status"}}' > hosting-status.json
-      - name: Deploy status page only
-        run: npx --yes firebase-tools@14 deploy --only hosting --project inventory-management-6e911 --config hosting-status.json --non-interactive
+          test -s hosting-demo/index.html
+          printf '%s\n' '{"hosting":{"site":"inventory-management-6e911","public":"hosting-demo"}}' > hosting-demo.json
+      - name: Deploy isolated demo only
+        run: npx --yes firebase-tools@14 deploy --only hosting --project inventory-management-6e911 --config hosting-demo.json --non-interactive
