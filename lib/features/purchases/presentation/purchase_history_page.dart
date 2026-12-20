@@ -295,12 +295,15 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   Future<void> _deleteMovement(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
   ) async {
+    final data = doc.data();
+    final linked = _isPurchase(data) && data['supplierInitialPaidPaise'] != null;
+    final paid = _paidPaise(data);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete movement?'),
         content: Text(
-          _isExpense(doc.data()) ? 'Delete ${_productName(doc.data())}? Cash balance will be recalculated; stock is unchanged.' : 'Delete ${_productName(doc.data())}? Stock will be adjusted.',
+          linked ? 'Delete ${_productName(data)}?\n\nQuantity: ${_qty(data)}\nPurchase total: ${_total(data).toStringAsFixed(2)}\nPaid: ${_money(paid)}\nPending: ${_money(_duePaise(data))}\n\nStock, supplier debt and recorded cash payments will be reversed. This does not refund actual money.' : _isExpense(doc.data()) ? 'Delete ${_productName(doc.data())}? Cash balance will be recalculated; stock is unchanged.' : 'Delete ${_productName(doc.data())}? Stock will be adjusted.',
         ),
         actions: [
           TextButton(
@@ -328,9 +331,10 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
           transactionId: doc.id,
           productId: '${doc.data()['productId']}',
           change: _change(doc.data()),
+          confirmedSupplierPaidPaise: linked ? paid : null,
         );
       }
-    } on StateError catch (error) {
+    } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.toString())));
@@ -632,8 +636,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         ListTile(dense: true, title: Text(_text('Later payments', 'பின்னர் செலுத்தியது')), trailing: Text(_money(_paidPaise(data) - _initialPaise(data)))),
         if (data['supplierPayments'] is List) for (final payment in (data['supplierPayments'] as List).whereType<Map>()) ListTile(dense: true, title: Text(payment['date'] is Timestamp ? _date((payment['date'] as Timestamp).toDate()) : 'Unknown date'), trailing: Text(_money((payment['paise'] as num?)?.round() ?? 0))),
       ],
-      if (open && !linked) Wrap(alignment: WrapAlignment.end, children: [
-        TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
+      if (open) Wrap(alignment: WrapAlignment.end, children: [
+        if (!linked) TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
         TextButton.icon(style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: () { setState(() => expandedId = null); _deleteMovement(doc); }, icon: const Icon(Icons.delete_outline), label: Text(_text('Delete', 'நீக்கு'))),
       ]),
     ]);
