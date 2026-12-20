@@ -887,6 +887,7 @@ class FirebaseInventoryDataSource {
     required String transactionId,
     required String productId,
     required int change,
+    int? confirmedSupplierPaidPaise,
   }) async {
     final inventory = _firestore.collection('inventory').doc(productId);
     final movement = _firestore.collection('transactions').doc(transactionId);
@@ -894,8 +895,13 @@ class FirebaseInventoryDataSource {
       final snapshot = await transaction.get(inventory);
       final original = await transaction.get(movement);
       final data = original.data();
-      if (data?['supplierInitialPaidPaise'] != null) {
-        throw StateError('Credit purchases cannot be edited or deleted from stock history.');
+      if (data != null && data['supplierInitialPaidPaise'] != null) {
+        final payments = data['supplierPayments'];
+        final paid = (data['supplierInitialPaidPaise'] as num).round() +
+            (payments is List ? payments.whereType<Map>().fold<int>(0, (runningTotal, payment) => runningTotal + ((payment['paise'] as num?)?.round() ?? 0)) : 0);
+        if (confirmedSupplierPaidPaise != paid) {
+          throw StateError('Supplier payments changed or deletion was not confirmed. Reload first.');
+        }
       }
       if (data == null || data['productId'] != productId || (data['change'] as num?)?.toInt() != change) {
         throw StateError('Movement changed or no longer exists. Reload first.');
