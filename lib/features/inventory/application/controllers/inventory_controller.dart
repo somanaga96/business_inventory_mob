@@ -204,9 +204,11 @@ class InventoryController {
     required String transactionId,
     required String productId,
     required int change,
+    int? confirmedSupplierPaidPaise,
   }) => _dataSource.deleteStockMovement(
     transactionId: transactionId,
     productId: productId,
     change: change,
+    confirmedSupplierPaidPaise: confirmedSupplierPaidPaise,
   );
 }
