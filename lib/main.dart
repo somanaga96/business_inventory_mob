@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -45,6 +46,19 @@ Future<void> main() async {
   runApp(const InventoryProApp());
 }
 
+Future<String> driverPasswordHash(String password, List<int> salt) async {
+  final algorithm = Pbkdf2(
+    macAlgorithm: Hmac.sha256(),
+    iterations: 600000,
+    bits: 256,
+  );
+  final key = await algorithm.deriveKey(
+    secretKey: SecretKey(utf8.encode(password)),
+    nonce: salt,
+  );
+  return base64Encode(await key.extractBytes());
+}
+
 enum UserRole { admin, sales1, sales2 }
 
 class AppUser {
@@ -70,12 +84,12 @@ class _InventoryProAppState extends State<InventoryProApp> {
   int navigationEpoch = 0;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? accessSubscription;
 
-  DocumentReference<Map<String, dynamic>> driverAccess(String uid) =>
-      FirebaseFirestore.instance.collection('drivers').doc(uid);
+  DocumentReference<Map<String, dynamic>> driverAccess(String username) =>
+      FirebaseFirestore.instance.collection('drivers').doc(username);
 
-  Future<bool> checkSales2Access(String uid) async {
+  Future<bool> checkSales2Access(String username) async {
     try {
-      final snapshot = await driverAccess(uid).get(const GetOptions(source: Source.server));
+      final snapshot = await driverAccess(username).get(const GetOptions(source: Source.server));
       if (!snapshot.exists || snapshot.data()?['enabled'] != true) {
         accessMessage = 'Your access has been revoked. Contact Admin.';
         return false;
@@ -88,17 +102,17 @@ class _InventoryProAppState extends State<InventoryProApp> {
   }
 
   void watchSales2Access() {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) {
+    final username = currentUser?.username;
+    if (username == null) {
       unawaited(_logout());
       return;
     }
-    accessSubscription = driverAccess(uid).snapshots(includeMetadataChanges: true).listen(
+    accessSubscription = driverAccess(username).snapshots(includeMetadataChanges: true).listen(
       (snapshot) {
         if (currentUser?.role != UserRole.sales2 || !mounted) {
           return;
         }
-        if (snapshot.exists && snapshot.data()?['enabled'] != true) {
+        if (!snapshot.exists || snapshot.data()?['enabled'] != true) {
           accessMessage = 'Your access has been revoked. Contact Admin.';
           unawaited(_logout());
         }
@@ -136,11 +150,9 @@ class _InventoryProAppState extends State<InventoryProApp> {
     final savedDarkTheme = await AppSession.readDarkTheme();
     var username = await AppSession.readUsername();
     if (username != null && !['admin', 'sales', 'sales1'].contains(username)) {
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid == null || !await checkSales2Access(uid)) {
-        username = null;
-        await AppSession.clear();
-      }
+      // Driver sessions require password verification after an app restart.
+      username = null;
+      await AppSession.clear();
     }
     try {
       await _setScreenSecurity(username != null && !['admin', 'sales', 'sales1'].contains(username));
@@ -182,15 +194,22 @@ class _InventoryProAppState extends State<InventoryProApp> {
     try {
       if (user.role == UserRole.sales2) {
         try {
-          final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-            email: '${user.username}@drivers.inventorypro.invalid', password: password,
+          final snapshot = await driverAccess(user.username).get(
+            const GetOptions(source: Source.server),
           );
-          if (!await checkSales2Access(credential.user!.uid)) {
-            await FirebaseAuth.instance.signOut();
+          final data = snapshot.data();
+          final salt = data?['passwordSalt'];
+          final hash = data?['passwordHash'];
+          if (salt is! String || hash is! String ||
+              await driverPasswordHash(password, base64Decode(salt)) != hash) {
+            accessMessage = 'Invalid username or password.';
             return;
           }
-        } on FirebaseAuthException {
-          accessMessage = 'Invalid driver credentials or authentication unavailable.';
+          if (!await checkSales2Access(user.username)) {
+            return;
+          }
+        } catch (_) {
+          accessMessage = 'Unable to verify driver login. Check your connection.';
           return;
         }
       }
@@ -214,7 +233,11 @@ class _InventoryProAppState extends State<InventoryProApp> {
       return;
     }
     setState(() => currentUser = user);
-    await AppSession.saveUsername(user.username);
+    if (user.role == UserRole.sales2) {
+      await AppSession.clear();
+    } else {
+      await AppSession.saveUsername(user.username);
+    }
     if (mounted && currentUser?.role == UserRole.sales2) {
       watchSales2Access();
     }
@@ -232,7 +255,6 @@ class _InventoryProAppState extends State<InventoryProApp> {
     accessSubscription = null;
     await subscription?.cancel();
     await AppSession.clear();
-    await FirebaseAuth.instance.signOut();
     await _setScreenSecurity(false);
   }
 
@@ -1191,7 +1213,7 @@ class _UserAccessPageState extends State<_UserAccessPage> {
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: name, decoration: const InputDecoration(labelText: 'Driver name')),
           TextField(controller: username, decoration: const InputDecoration(labelText: 'Username')),
-          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password (minimum 6 characters)')),
+          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password (minimum 5 characters)')),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -1209,38 +1231,37 @@ class _UserAccessPageState extends State<_UserAccessPage> {
       return;
     }
     if (n.isEmpty || !RegExp(r'^[a-z0-9_]{3,32}$').hasMatch(u) ||
-        ['admin', 'sales', 'sales1'].contains(u) || p.length < 6) {
-      notify('Enter a name, unique username (3–32 letters, digits or underscores) and a password of at least 6 characters.');
+        ['admin', 'sales', 'sales1'].contains(u) || p.length < 5) {
+      notify('Enter a name, unique username (3–32 letters, digits or underscores) and a password of at least 5 characters.');
       return;
     }
     setState(() => busy = true);
-    FirebaseApp? secondary;
     try {
-      secondary = await Firebase.initializeApp(name: 'driverProvisioning', options: Firebase.app().options);
-      final auth = FirebaseAuth.instanceFor(app: secondary);
-      final credential = await auth.createUserWithEmailAndPassword(email: '$u@drivers.inventorypro.invalid', password: p);
-      try {
-        await drivers.doc(credential.user!.uid).set({
-          'name': n, 'username': u, 'role': 'sales2', 'enabled': true,
+      final random = Random.secure();
+      final salt = List<int>.generate(16, (_) => random.nextInt(256));
+      final hash = await driverPasswordHash(p, salt);
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final ref = drivers.doc(u);
+        final existing = await tx.get(ref);
+        if (existing.exists) {
+          throw StateError('Username already exists.');
+        }
+        tx.set(ref, {
+          'name': n,
+          'username': u,
+          'role': 'sales2',
+          'enabled': true,
+          'passwordSalt': base64Encode(salt),
+          'passwordHash': hash,
           'createdAt': FieldValue.serverTimestamp(),
         });
-      } catch (_) {
-        await credential.user?.delete();
-        rethrow;
-      }
+      });
       notify('Driver created. Share the username and password privately.');
     } catch (error) {
       notify('Driver creation failed: $error');
     } finally {
-      try {
-        if (secondary != null) {
-          await FirebaseAuth.instanceFor(app: secondary).signOut();
-          await secondary.delete();
-        }
-      } finally {
-        if (mounted) {
-          setState(() => busy = false);
-        }
+      if (mounted) {
+        setState(() => busy = false);
       }
     }
   }
