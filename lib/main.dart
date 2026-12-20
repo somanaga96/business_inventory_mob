@@ -1191,7 +1191,7 @@ class _UserAccessPageState extends State<_UserAccessPage> {
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: name, decoration: const InputDecoration(labelText: 'Driver name')),
           TextField(controller: username, decoration: const InputDecoration(labelText: 'Username')),
-          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password (minimum 12 characters)')),
+          TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password (minimum 6 characters)')),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -1209,8 +1209,8 @@ class _UserAccessPageState extends State<_UserAccessPage> {
       return;
     }
     if (n.isEmpty || !RegExp(r'^[a-z0-9_]{3,32}$').hasMatch(u) ||
-        ['admin', 'sales', 'sales1'].contains(u) || p.length < 12) {
-      notify('Enter a name, unique username (3–32 letters, digits or underscores) and a password of at least 12 characters.');
+        ['admin', 'sales', 'sales1'].contains(u) || p.length < 6) {
+      notify('Enter a name, unique username (3–32 letters, digits or underscores) and a password of at least 6 characters.');
       return;
     }
     setState(() => busy = true);
