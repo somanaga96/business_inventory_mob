@@ -54,5 +54,12 @@ jobs:
           workload_identity_provider: projects/679650085346/locations/global/workloadIdentityPools/inventorypro-github/providers/github-actions
           service_account: inventorypro-hosting-deploy@inventory-management-6e911.iam.gserviceaccount.com
           token_format: access_token
-      - name: Confirm authentication only
-        run: echo "Google Cloud authentication succeeded. No hosting deployment performed."
+      - name: Prepare isolated hosting status page
+        run: |
+          mkdir -p hosting-status
+          cat > hosting-status/index.html <<'EOF'
+          <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>InventoryPro Preview</title><body style="font:16px system-ui;max-width:640px;margin:64px auto;padding:24px"><h1>InventoryPro</h1><h2>Hosting connection established</h2><p>The application preview is not ready yet. No production database is connected to this page.</p></body></html>
+          EOF
+          printf '%s\n' '{"hosting":{"site":"inventory-management-6e911","public":"hosting-status"}}' > hosting-status.json
+      - name: Deploy status page only
+        run: npx --yes firebase-tools@14 deploy --only hosting --project inventory-management-6e911 --config hosting-status.json --non-interactive
