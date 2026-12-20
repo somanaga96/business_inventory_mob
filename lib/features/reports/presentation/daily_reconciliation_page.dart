@@ -219,8 +219,14 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
             }
           }
         }
-      } else if (inside(at) && type == 'purchase') {
-        add('purchase', amount);
+      } else if (type == 'purchase') {
+        if (inside(at)) { add('purchase', (d['supplierInitialPaidPaise'] as num?)?.round() ?? amount); }
+        final payments = d['supplierPayments'];
+        if (payments is List) {
+          for (final payment in payments) {
+            if (payment is Map && inside(_time(payment['date']))) { add('purchase', (payment['paise'] as num?)?.round() ?? 0); }
+          }
+        }
       } else if (inside(at) && type == 'expense') {
         final name = '${d['productName']}'.toLowerCase();
         final category = name.contains('diesel') || name.contains('fuel') ? 'fuel'
