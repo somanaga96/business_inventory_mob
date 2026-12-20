@@ -396,7 +396,12 @@ class FirebaseInventoryDataSource {
     required String city,
     required String note,
     required DateTime date,
+    int? supplierPaidPaise,
   }) async {
+    final totalPaise = (quantity * unitPrice * 100).round();
+    if (supplierPaidPaise != null && (type != 'Purchase' || supplierPaidPaise < 0 || supplierPaidPaise > totalPaise || party.trim().isEmpty || city.trim().isEmpty)) {
+      throw StateError('Invalid supplier payment or supplier details.');
+    }
     final stockIn = type == 'Purchase' || type == 'Return';
     final change = stockIn ? quantity : -quantity;
     final isPurchase = type == 'Purchase';
@@ -431,7 +436,8 @@ class FirebaseInventoryDataSource {
       'unitPrice': unitPrice,
       if (type == 'Purchase') 'purchaseQuantity': quantity,
       if (type == 'Purchase') 'buyPrice': unitPrice,
-      if (type == 'Purchase') 'purchaseAmountPaise': (quantity * unitPrice * 100).round(),
+      if (type == 'Purchase') 'purchaseAmountPaise': totalPaise,
+      if (supplierPaidPaise != null) 'supplierInitialPaidPaise': supplierPaidPaise,
       'mrp': nextCost,
       'party': party,
       'city': city,
@@ -843,6 +849,9 @@ class FirebaseInventoryDataSource {
       final snapshot = await transaction.get(inventory);
       final original = await transaction.get(movement);
       final data = original.data();
+      if (data?['supplierInitialPaidPaise'] != null) {
+        throw StateError('Credit purchases cannot be edited or deleted from stock history.');
+      }
       if (data == null || data['productId'] != productId || data['type'] != type || (data['change'] as num?)?.toInt() != oldChange) {
         throw StateError('Movement changed or no longer exists. Reload first.');
       }
@@ -885,6 +894,9 @@ class FirebaseInventoryDataSource {
       final snapshot = await transaction.get(inventory);
       final original = await transaction.get(movement);
       final data = original.data();
+      if (data?['supplierInitialPaidPaise'] != null) {
+        throw StateError('Credit purchases cannot be edited or deleted from stock history.');
+      }
       if (data == null || data['productId'] != productId || (data['change'] as num?)?.toInt() != change) {
         throw StateError('Movement changed or no longer exists. Reload first.');
       }
