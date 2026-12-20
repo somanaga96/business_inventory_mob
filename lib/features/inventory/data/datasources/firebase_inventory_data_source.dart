@@ -437,7 +437,7 @@ class FirebaseInventoryDataSource {
       if (type == 'Purchase') 'purchaseQuantity': quantity,
       if (type == 'Purchase') 'buyPrice': unitPrice,
       if (type == 'Purchase') 'purchaseAmountPaise': totalPaise,
-      if (supplierPaidPaise != null) 'supplierInitialPaidPaise': supplierPaidPaise,
+      'supplierInitialPaidPaise': ?supplierPaidPaise,
       'mrp': nextCost,
       'party': party,
       'city': city,
