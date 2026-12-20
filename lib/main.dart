@@ -445,15 +445,6 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   child: const Text('Login'),
                 ),
-                const SizedBox(height: 20),
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Text(
-                      'Sales accounts: sales1 and sales2',
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
@@ -1311,6 +1302,98 @@ class _UserAccessPageState extends State<_UserAccessPage> {
     }
   }
 
+  Future<void> editDriver(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
+    var name = doc.data()['name']?.toString() ?? '';
+    var password = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit driver'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Username: ${doc.data()['username']}'),
+              TextFormField(
+                initialValue: name,
+                decoration: const InputDecoration(labelText: 'Driver name'),
+                onChanged: (value) => name = value,
+              ),
+              TextField(
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'New password (optional)',
+                  helperText: 'Leave blank to keep current password',
+                ),
+                onChanged: (value) => password = value,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    if (name.trim().isEmpty || (password.isNotEmpty && password.length < 5)) {
+      notify('Enter a name and, if changing the password, at least 5 characters.');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final updates = <String, dynamic>{
+        'name': name.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (password.isNotEmpty) {
+        final random = Random.secure();
+        final salt = List<int>.generate(16, (_) => random.nextInt(256));
+        updates['passwordSalt'] = base64Encode(salt);
+        updates['passwordHash'] = await driverPasswordHash(password, salt);
+      }
+      await doc.reference.update(updates);
+      notify('Driver updated.');
+    } catch (error) {
+      notify('Driver update failed: $error');
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+      }
+    }
+  }
+
+  Future<void> deleteDriver(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete driver?'),
+        content: Text('Delete ${doc.data()['username']}? Access will be revoked. Business records will remain unchanged.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await doc.reference.delete();
+      notify('Driver deleted.');
+    } catch (error) {
+      notify('Driver deletion failed: $error');
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+      }
+    }
+  }
+
   void notify(String message) {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -1361,12 +1444,33 @@ class _UserAccessPageState extends State<_UserAccessPage> {
         FilledButton.icon(onPressed: busy || !verified ? null : addDriver, icon: const Icon(Icons.person_add), label: const Text('Add driver')),
         if (!verified) const Text('Awaiting server confirmation'),
         for (final doc in data.docs)
-          Card(child: SwitchListTile(
-            title: Text(doc.data()['name']?.toString() ?? ''),
-            subtitle: Text('${doc.data()['username']} · Sales2'),
-            value: doc.data()['enabled'] == true,
-            onChanged: busy || !verified ? null : (enabled) => changeAccess(doc.reference, enabled),
-          )),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: Text(doc.data()['name']?.toString() ?? ''),
+                  subtitle: Text('${doc.data()['username']} · Sales2'),
+                  value: doc.data()['enabled'] == true,
+                  onChanged: busy || !verified ? null : (enabled) => changeAccess(doc.reference, enabled),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton.icon(
+                      onPressed: busy || !verified ? null : () => editDriver(doc),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit'),
+                    ),
+                    TextButton.icon(
+                      onPressed: busy || !verified ? null : () => deleteDriver(doc),
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Delete'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
       ]);
     },
   );
