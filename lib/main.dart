@@ -40,6 +40,33 @@ import 'features/purchases/presentation/purchase_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    const projectId = String.fromEnvironment('PREVIEW_FIREBASE_PROJECT_ID');
+    const apiKey = String.fromEnvironment('PREVIEW_FIREBASE_API_KEY');
+    const appId = String.fromEnvironment('PREVIEW_FIREBASE_APP_ID');
+    const senderId = String.fromEnvironment('PREVIEW_FIREBASE_SENDER_ID');
+    const authDomain = String.fromEnvironment('PREVIEW_FIREBASE_AUTH_DOMAIN');
+    if (projectId.isEmpty ||
+        projectId == 'inventory-management-6e911' ||
+        apiKey.isEmpty ||
+        appId.isEmpty ||
+        senderId.isEmpty ||
+        authDomain != '$projectId.firebaseapp.com') {
+      runApp(const MaterialApp(
+        home: Scaffold(
+          body: Center(child: Text('Preview Firebase configuration required.')),
+        ),
+      ));
+      return;
+    }
+    // Keep web access disabled until server-side authentication is ready.
+    runApp(const MaterialApp(
+      home: Scaffold(
+        body: Center(child: Text('Preview authentication setup pending.')),
+      ),
+    ));
+    return;
+  }
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
