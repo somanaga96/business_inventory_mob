@@ -8,8 +8,46 @@ start = s.index('Future<void> main() async {')
 end = s.index('Future<String> driverPasswordHash', start)
 s = s[:start] + """Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await seedPreview();
-  runApp(const PreviewApp());
+  ErrorWidget.builder = (details) => Material(
+    child: Center(child: Text('Preview screen error: ${details.exceptionAsString()}')),
+  );
+  runApp(const PreviewStartup());
+}
+
+class PreviewStartup extends StatefulWidget {
+  const PreviewStartup({super.key});
+  @override
+  State<PreviewStartup> createState() => _PreviewStartupState();
+}
+
+class _PreviewStartupState extends State<PreviewStartup> {
+  late final Future<void> startup = Future<void>.sync(seedPreview)
+      .timeout(const Duration(seconds: 20));
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+    future: startup,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text('Preview startup failed: ${snapshot.error}'),
+              ),
+            ),
+          ),
+        );
+      }
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const MaterialApp(
+          home: Scaffold(body: Center(child: CircularProgressIndicator())),
+        );
+      }
+      return const PreviewApp();
+    },
+  );
 }
 
 class PreviewApp extends StatefulWidget {
