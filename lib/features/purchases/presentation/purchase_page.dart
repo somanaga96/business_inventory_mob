@@ -14,8 +14,9 @@ class PurchasePage extends StatefulWidget {
     String,
     String,
     String,
-    DateTime,
-  )
+    DateTime, {
+    int? supplierPaidPaise,
+  })
   submit;
   final Future<void> Function(String, double, String, String, String, DateTime) recordExpense;
   @override
@@ -29,6 +30,12 @@ class _PurchasePageState extends State<PurchasePage> {
   final price = TextEditingController();
   final totalPrice = TextEditingController();
   bool byTotal = false;
+  String paymentMode = 'Fully paid';
+  final paid = TextEditingController();
+  int get purchaseTotalPaise {
+    final value = byTotal ? enteredTotal : (int.tryParse(quantity.text) ?? 0) * (double.tryParse(price.text) ?? 0);
+    return value == null || !value.isFinite || value < 0 || value > 1000000000 ? 0 : (value * 100).round();
+  }
 
   double? get enteredTotal => double.tryParse(totalPrice.text);
   double? get calculatedUnitPrice {
@@ -74,6 +81,7 @@ class _PurchasePageState extends State<PurchasePage> {
   };
   @override
   void dispose() {
+    paid.dispose();
     quantity.dispose();
     price.dispose();
     totalPrice.dispose();
@@ -135,6 +143,15 @@ class _PurchasePageState extends State<PurchasePage> {
       );
       return;
     }
+    int? supplierPaidPaise;
+    if (type == 'Purchase' && paymentMode != 'Fully paid') {
+      final value = paymentMode == 'Full credit' ? 0.0 : double.tryParse(paid.text);
+      if (value == null || !value.isFinite || value < 0 || value > purchaseTotalPaise / 100 || party.text.trim().isEmpty || city.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter valid payment, supplier name and city.')));
+        return;
+      }
+      supplierPaidPaise = (value * 100).round();
+    }
     final stockOut = type == 'Sale' || type == 'Damage' || type == 'Stolen';
     if (stockOut && amount > currentProduct.quantity) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -158,9 +175,12 @@ class _PurchasePageState extends State<PurchasePage> {
         city.text.trim(),
         note.text.trim(),
         date,
+        supplierPaidPaise: supplierPaidPaise,
       );
       if (mounted) {
         setState(() {
+          paymentMode = 'Fully paid';
+          paid.clear();
           selected = null;
           quantity.clear();
           price.clear();
@@ -305,6 +325,7 @@ class _PurchasePageState extends State<PurchasePage> {
                   Text('Purchase total: Rs ${calculatedUnitPrice == null ? "—" : enteredTotal!.toStringAsFixed(2)}'),
                 ] else if (type != 'Damage' && type != 'Stolen') TextField(
                   controller: price,
+                  onChanged: (_) => setState(() {}),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
@@ -318,6 +339,18 @@ class _PurchasePageState extends State<PurchasePage> {
                   ),
                 ),
                 if (type != 'Damage' && type != 'Stolen') const SizedBox(height: 14),
+                ],
+                if (type == 'Purchase') ...[
+                  Text('Purchase total: Rs ${(purchaseTotalPaise / 100).toStringAsFixed(2)}'),
+                  DropdownButtonFormField<String>(
+                    initialValue: paymentMode,
+                    decoration: const InputDecoration(labelText: 'Payment type'),
+                    items: ['Fully paid', 'Partially paid', 'Full credit'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                    onChanged: saving ? null : (v) => setState(() => paymentMode = v ?? 'Fully paid'),
+                  ),
+                  if (paymentMode == 'Partially paid') TextField(controller: paid, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount paid (Rs)'), onChanged: (_) => setState(() {})),
+                  if (paymentMode != 'Fully paid') Text('Supplier name and city required. Outstanding: Rs ${(purchaseTotalPaise / 100 - (paymentMode == 'Full credit' ? 0 : double.tryParse(paid.text) ?? 0)).toStringAsFixed(2)}'),
+                  const SizedBox(height: 14),
                 ],
                 TextField(
                   controller: party,
