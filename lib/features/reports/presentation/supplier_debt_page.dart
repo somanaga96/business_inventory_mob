@@ -17,7 +17,8 @@ int _paid(Map<String, dynamic> d) {
 int _due(Map<String, dynamic> d) => _purchaseValue(d) - _paid(d);
 
 class SupplierDebtPage extends StatefulWidget {
-  const SupplierDebtPage({super.key});
+  const SupplierDebtPage({super.key, this.purchaseId});
+  final String? purchaseId;
   @override
   State<SupplierDebtPage> createState() => _SupplierDebtPageState();
 }
@@ -26,7 +27,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
   final collection = FirebaseFirestore.instance.collection('transactions');
   String query = '';
   String city = '';
-  bool settled = false;
+  late bool settled = widget.purchaseId != null;
   bool busy = false;
 
   Future<void> pay(List<_Doc> docs) async {
@@ -117,7 +118,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
         cities.add(d['city'].toString().trim().toLowerCase());
         groups.putIfAbsent(_key(d), () => []).add(doc);
       }
-      final filtered = groups.entries.where((entry) => entry.key.contains(query.trim()) && (city.isEmpty || entry.value.first.data()['city'].toString().trim().toLowerCase() == city)).toList();
+      final filtered = groups.entries.where((entry) => (widget.purchaseId == null || entry.value.any((doc) => doc.id == widget.purchaseId)) && entry.key.contains(query.trim()) && (city.isEmpty || entry.value.first.data()['city'].toString().trim().toLowerCase() == city)).toList();
       final total = filtered.expand((entry) => entry.value).fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
       final verified = !data.metadata.isFromCache && !data.metadata.hasPendingWrites;
       return ListView(padding: const EdgeInsets.all(16), children: [
@@ -174,6 +175,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
     }
     return Card(child: ExpansionTile(
       key: PageStorageKey(_key(first)),
+      initiallyExpanded: widget.purchaseId != null,
       title: Text('${first['party']}'),
       subtitle: Text('${first['city']} · ${docs.length} purchases'),
       trailing: Text(_money(due)),
@@ -181,9 +183,9 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
         ListTile(title: const Text('Total purchases'), trailing: Text(_money(total))),
         ListTile(title: const Text('Total paid'), trailing: Text(_money(paid))),
         FilledButton.icon(onPressed: busy || !verified || due <= 0 ? null : () => pay(docs), icon: const Icon(Icons.add), label: const Text('Add payment')),
-        ExpansionTile(title: const Text('Purchase history'), children: [
+        ExpansionTile(initiallyExpanded: widget.purchaseId != null, title: const Text('Purchase history'), children: [
           for (final doc in docs.reversed)
-            ExpansionTile(title: Text('${_day(_date(doc.data()))} · ${doc.data()['productName']}'), subtitle: Text('Outstanding ${_money(_due(doc.data()))}'), children: [
+            ExpansionTile(initiallyExpanded: doc.id == widget.purchaseId, title: Text('${_day(_date(doc.data()))} · ${doc.data()['productName']}'), subtitle: Text('Outstanding ${_money(_due(doc.data()))}'), children: [
               ListTile(title: const Text('Purchase'), trailing: Text(_money(_purchaseValue(doc.data())))),
               ListTile(title: const Text('Paid'), trailing: Text(_money(_paid(doc.data())))),
             ]),
