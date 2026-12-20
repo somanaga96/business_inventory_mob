@@ -8,11 +8,13 @@ String _money(int paise) => 'Rs ${(paise / 100).toStringAsFixed(2)}';
 String _key(Map<String, dynamic> d) => "${d['party'].toString().trim().toLowerCase()}\u0000${d['city'].toString().trim().toLowerCase()}";
 DateTime _date(Map<String, dynamic> d) => (d['transactionDate'] as Timestamp).toDate();
 String _day(DateTime d) => '${d.day}/${d.month}/${d.year}';
+int _purchaseValue(Map<String, dynamic> d) => d['purchaseAmountPaise'] is num ? _number(d['purchaseAmountPaise']) : (((d['quantity'] as num?) ?? 0) * ((d['unitPrice'] as num?) ?? 0) * 100).round();
+int _initialPaid(Map<String, dynamic> d) => d['supplierInitialPaidPaise'] is num ? _number(d['supplierInitialPaidPaise']) : _purchaseValue(d);
 int _paid(Map<String, dynamic> d) {
   final payments = d['supplierPayments'];
-  return _number(d['supplierInitialPaidPaise']) + (payments is List ? payments.whereType<Map>().fold<int>(0, (runningTotal, p) => runningTotal + _number(p['paise'])) : 0);
+  return _initialPaid(d) + (payments is List ? payments.whereType<Map>().fold<int>(0, (runningTotal, p) => runningTotal + _number(p['paise'])) : 0);
 }
-int _due(Map<String, dynamic> d) => _number(d['purchaseAmountPaise']) - _paid(d);
+int _due(Map<String, dynamic> d) => _purchaseValue(d) - _paid(d);
 
 class SupplierDebtPage extends StatefulWidget {
   const SupplierDebtPage({super.key});
@@ -59,7 +61,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       final paymentId = collection.doc().id;
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final current = <DocumentSnapshot<Map<String, dynamic>>>[];
-        for (final doc in docs) {
+        for (final doc in docs.where((doc) => _due(doc.data()) > 0)) {
           current.add(await tx.get(doc.reference));
         }
         var remaining = (value * 100).round();
@@ -109,13 +111,14 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       final cities = <String>{};
       for (final doc in data.docs) {
         final d = doc.data();
-        if (d['supplierInitialPaidPaise'] == null) {
+        if ((d['party']?.toString().trim() ?? '').isEmpty || (d['city']?.toString().trim() ?? '').isEmpty || d['transactionDate'] is! Timestamp) {
           continue;
         }
-        cities.add('${d['city']}');
+        cities.add(d['city'].toString().trim().toLowerCase());
         groups.putIfAbsent(_key(d), () => []).add(doc);
       }
-      final total = groups.values.expand((docs) => docs).fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
+      final filtered = groups.entries.where((entry) => entry.key.contains(query.trim()) && (city.isEmpty || entry.value.first.data()['city'].toString().trim().toLowerCase() == city)).toList();
+      final total = filtered.expand((entry) => entry.value).fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
       final verified = !data.metadata.isFromCache && !data.metadata.hasPendingWrites;
       return ListView(padding: const EdgeInsets.all(16), children: [
         Text('Supplier Debt', style: Theme.of(context).textTheme.headlineSmall),
@@ -124,9 +127,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
         DropdownButton<String>(value: cities.contains(city) ? city : '', items: ['', ...cities].map((v) => DropdownMenuItem(value: v, child: Text(v.isEmpty ? 'All cities' : v))).toList(), onChanged: (v) => setState(() => city = v ?? '')),
         SwitchListTile(title: const Text('Include settled suppliers'), value: settled, onChanged: (v) => setState(() => settled = v)),
         if (!verified) const Text('Offline estimate. Connect to record payments.'),
-        for (final entry in groups.entries)
-          if (entry.key.contains(query) && (city.isEmpty || '${entry.value.first.data()['city']}' == city))
-            supplierCard(entry.value, verified),
+        for (final entry in filtered) supplierCard(entry.value, verified),
       ]);
     },
   );
@@ -137,7 +138,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       return order == 0 ? a.id.compareTo(b.id) : order;
     });
     final first = docs.first.data();
-    final total = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _number(doc.data()['purchaseAmountPaise']));
+    final total = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _purchaseValue(doc.data()));
     final paid = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _paid(doc.data()));
     final due = total - paid;
     if (!settled && due <= 0) {
@@ -146,8 +147,8 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
     final events = <({DateTime date, String label, int change})>[];
     for (final doc in docs) {
       final d = doc.data();
-      events.add((date: _date(d), label: '${d['productName']} purchase', change: _number(d['purchaseAmountPaise'])));
-      final initial = _number(d['supplierInitialPaidPaise']);
+      events.add((date: _date(d), label: '${d['productName']} purchase', change: _purchaseValue(d)));
+      final initial = _initialPaid(d);
       if (initial > 0) {
         events.add((date: _date(d), label: 'Initial payment', change: -initial));
       }
@@ -177,13 +178,13 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       subtitle: Text('${first['city']} · ${docs.length} purchases'),
       trailing: Text(_money(due)),
       children: [
-        ListTile(title: const Text('Total credit purchases'), trailing: Text(_money(total))),
+        ListTile(title: const Text('Total purchases'), trailing: Text(_money(total))),
         ListTile(title: const Text('Total paid'), trailing: Text(_money(paid))),
         FilledButton.icon(onPressed: busy || !verified || due <= 0 ? null : () => pay(docs), icon: const Icon(Icons.add), label: const Text('Add payment')),
         ExpansionTile(title: const Text('Purchase history'), children: [
           for (final doc in docs.reversed)
             ExpansionTile(title: Text('${_day(_date(doc.data()))} · ${doc.data()['productName']}'), subtitle: Text('Outstanding ${_money(_due(doc.data()))}'), children: [
-              ListTile(title: const Text('Purchase'), trailing: Text(_money(_number(doc.data()['purchaseAmountPaise'])))),
+              ListTile(title: const Text('Purchase'), trailing: Text(_money(_purchaseValue(doc.data())))),
               ListTile(title: const Text('Paid'), trailing: Text(_money(_paid(doc.data())))),
             ]),
         ]),
