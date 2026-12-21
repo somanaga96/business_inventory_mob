@@ -27,7 +27,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
   final collection = FirebaseFirestore.instance.collection('transactions');
   String query = '';
   String city = '';
-  late bool settled = widget.purchaseId != null;
+  late int status = widget.purchaseId != null ? 2 : 0;
   bool busy = false;
 
   Future<void> pay(List<_Doc> docs) async {
@@ -119,19 +119,41 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
         groups.putIfAbsent(_key(d), () => []).add(doc);
       }
       final filtered = groups.entries.where((entry) => (widget.purchaseId == null || entry.value.any((doc) => doc.id == widget.purchaseId)) && entry.key.contains(query.trim()) && (city.isEmpty || entry.value.first.data()['city'].toString().trim().toLowerCase() == city)).toList();
+      final visible = filtered.where((entry) {
+        final due = entry.value.fold<int>(0, (sum, doc) => sum + _due(doc.data()));
+        return status == 2 || (status == 0 ? due > 0 : due <= 0);
+      }).toList();
+      final purchases = filtered.expand((entry) => entry.value).fold<int>(0, (sum, doc) => sum + _purchaseValue(doc.data()));
       final total = filtered.expand((entry) => entry.value).fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
       final verified = !data.metadata.isFromCache && !data.metadata.hasPendingWrites;
       return ListView(padding: const EdgeInsets.all(16), children: [
         Text('Supplier Debt', style: Theme.of(context).textTheme.headlineSmall),
-        Card(child: ListTile(title: const Text('Total outstanding'), subtitle: Text(_money(total), style: Theme.of(context).textTheme.headlineMedium))),
+        Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Total outstanding'),
+          Text(_money(total), style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: Theme.of(context).colorScheme.error)),
+          const Divider(),
+          Row(children: [
+            Expanded(child: _metric('Total purchases', purchases)),
+            Expanded(child: _metric('Total paid', purchases - total)),
+          ]),
+        ]))),
         TextField(decoration: const InputDecoration(labelText: 'Search supplier or city', prefixIcon: Icon(Icons.search)), onChanged: (v) => setState(() => query = v.toLowerCase())),
         DropdownButton<String>(value: cities.contains(city) ? city : '', items: ['', ...cities].map((v) => DropdownMenuItem(value: v, child: Text(v.isEmpty ? 'All cities' : v))).toList(), onChanged: (v) => setState(() => city = v ?? '')),
-        SwitchListTile(title: const Text('Include settled suppliers'), value: settled, onChanged: (v) => setState(() => settled = v)),
+        Wrap(spacing: 8, children: [
+          for (var i = 0; i < 3; i++)
+            ChoiceChip(label: Text(['Pending', 'Settled', 'All'][i]), selected: status == i, onSelected: (_) => setState(() => status = i)),
+        ]),
         if (!verified) const Text('Offline estimate. Connect to record payments.'),
-        for (final entry in filtered) supplierCard(entry.value, verified),
+        if (visible.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('No matching suppliers.')),
+        for (final entry in visible) supplierCard(entry.value, verified),
       ]);
     },
   );
+
+  Widget _metric(String label, int amount) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(label, style: Theme.of(context).textTheme.bodySmall),
+    Text(_money(amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+  ]);
 
   Widget supplierCard(List<_Doc> docs, bool verified) {
     docs.sort((a, b) {
@@ -142,9 +164,8 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
     final total = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _purchaseValue(doc.data()));
     final paid = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _paid(doc.data()));
     final due = total - paid;
-    if (!settled && due <= 0) {
-      return const SizedBox.shrink();
-    }
+    final progress = total > 0 ? (paid / total).clamp(0.0, 1.0).toDouble() : 0.0;
+    final scheme = Theme.of(context).colorScheme;
     final events = <({DateTime date, String label, int change})>[];
     for (final doc in docs) {
       final d = doc.data();
@@ -171,27 +192,58 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
     final history = <Widget>[];
     for (final event in events) {
       running += event.change;
-      history.add(ListTile(title: Text(event.label), subtitle: Text('${_day(event.date)} · Balance ${_money(running)}'), trailing: Text(_money(event.change))));
+      history.add(ListTile(dense: true, visualDensity: VisualDensity.compact, title: Text(event.label), subtitle: Text('${_day(event.date)} · Balance ${_money(running)}'), trailing: Text(_money(event.change))));
     }
-    return Card(child: ExpansionTile(
-      key: PageStorageKey(_key(first)),
-      initiallyExpanded: widget.purchaseId != null,
-      title: Text('${first['party']}'),
-      subtitle: Text('${first['city']} · ${docs.length} purchases'),
-      trailing: Text(_money(due)),
-      children: [
-        ListTile(title: const Text('Total purchases'), trailing: Text(_money(total))),
-        ListTile(title: const Text('Total paid'), trailing: Text(_money(paid))),
-        FilledButton.icon(onPressed: busy || !verified || due <= 0 ? null : () => pay(docs), icon: const Icon(Icons.add), label: const Text('Add payment')),
-        ExpansionTile(initiallyExpanded: widget.purchaseId != null, title: const Text('Purchase history'), children: [
-          for (final doc in docs.reversed)
-            ExpansionTile(initiallyExpanded: doc.id == widget.purchaseId, title: Text('${_day(_date(doc.data()))} · ${doc.data()['productName']}'), subtitle: Text('Outstanding ${_money(_due(doc.data()))}'), children: [
-              ListTile(title: const Text('Purchase'), trailing: Text(_money(_purchaseValue(doc.data())))),
-              ListTile(title: const Text('Paid'), trailing: Text(_money(_paid(doc.data())))),
-            ]),
+    return Card(child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          CircleAvatar(child: Text(first['party'].toString().trim().substring(0, 1).toUpperCase())),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${first['party']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text('${first['city']} · ${docs.length} purchases', style: Theme.of(context).textTheme.bodySmall),
+          ])),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            const Text('Outstanding', style: TextStyle(fontSize: 11)),
+            Text(_money(due), style: TextStyle(fontWeight: FontWeight.bold, color: due > 0 ? scheme.error : Colors.green)),
+          ]),
         ]),
-        ExpansionTile(title: const Text('Payment ledger'), children: history.reversed.toList()),
-      ],
+        const SizedBox(height: 10),
+        Wrap(spacing: 12, runSpacing: 4, children: [
+          Text('Paid ${(progress * 100).toStringAsFixed(1)}%'),
+          Text('${_money(paid)} / ${_money(total)}'),
+        ]),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(value: progress, color: Colors.green, backgroundColor: scheme.errorContainer, borderRadius: BorderRadius.circular(6)),
+        const SizedBox(height: 8),
+        SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: busy || !verified || due <= 0 ? null : () => pay(docs), icon: const Icon(Icons.add), label: const Text('Add payment'))),
+        ExpansionTile(
+          key: PageStorageKey(_key(first)),
+          tilePadding: EdgeInsets.zero,
+          initiallyExpanded: widget.purchaseId != null,
+          title: const Text('Details'),
+          children: [
+            const Align(alignment: Alignment.centerLeft, child: Text('Purchase history', style: TextStyle(fontWeight: FontWeight.bold))),
+            for (final doc in docs.reversed)
+              Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${doc.data()['productName']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text('${_day(_date(doc.data()))} · ${doc.data()['quantity']} × ${doc.data()['unitPrice']}', style: Theme.of(context).textTheme.bodySmall),
+                  ])),
+                  Text(_money(_purchaseValue(doc.data()))),
+                ]),
+                const SizedBox(height: 6),
+                Wrap(spacing: 12, children: [
+                  Text('Paid ${_money(_paid(doc.data()))}', style: const TextStyle(color: Colors.green)),
+                  Text('Due ${_money(_due(doc.data()))}', style: TextStyle(color: scheme.error)),
+                ]),
+              ]))),
+            ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Payment ledger'), children: history.reversed.toList()),
+          ],
+        ),
+      ]),
     ));
   }
 }
