@@ -540,18 +540,7 @@ class _DriverFormState extends State<_DriverForm> {
                   );
                   return;
                 }
-                final requiredReasons = <String>[
-                  if (_value(values, 'other') > 0) 'other expenses',
-                  if (_value(values, 'withdrawal') > 0) 'cash withdrawal',
-                  if (_value(values, 'added') > 0) 'cash addition',
-                ];
-                if (requiredReasons.isNotEmpty && notes.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Enter a reason for ${requiredReasons.join(', ')}.')),
-                  );
-                  return;
-                }
-                // Cash shortages and excesses are allowed for admin review.
+                // Driver notes are optional; the admin reviews cash movements and differences.
                 Navigator.pop(context, values);
               },
               child: const Text('Submit for approval'),
