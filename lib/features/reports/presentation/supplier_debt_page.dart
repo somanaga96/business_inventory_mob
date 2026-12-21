@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../inventory/application/controllers/inventory_controller.dart';
 
 typedef _Doc = QueryDocumentSnapshot<Map<String, dynamic>>;
 
@@ -94,6 +95,57 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       if (mounted) {
         setState(() => busy = false);
       }
+    }
+  }
+
+  Future<void> correctPurchase(_Doc doc, {required bool remove}) async {
+    final d = doc.data();
+    final quantity = TextEditingController(text: '${d['quantity']}');
+    final amount = TextEditingController(text: (_purchaseValue(d) / 100).toStringAsFixed(2));
+    final paid = _paid(d);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(remove ? 'Delete purchase?' : 'Edit purchase'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('${d['productName']} · ${_day(_date(d))}'),
+          Text('Paid: ${_money(paid)} · Due: ${_money(_due(d))}'),
+          if (remove)
+            const Text('Stock and recorded payments will be reversed. No actual money is refunded.')
+          else ...[
+            TextField(controller: quantity, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity')),
+            TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Total purchase amount (Rs)')),
+            const Text('Existing supplier payments will be preserved.'),
+          ],
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(remove ? 'Delete' : 'Save')),
+        ],
+      ),
+    );
+    final qty = int.tryParse(quantity.text);
+    final total = double.tryParse(amount.text);
+    quantity.dispose();
+    amount.dispose();
+    if (!mounted || confirmed != true) return;
+    setState(() => busy = true);
+    try {
+      final controller = InventoryController();
+      final change = _number(d['change']);
+      if (remove) {
+        await controller.deleteStockMovement(transactionId: doc.id, productId: '${d['productId']}', change: change, confirmedSupplierPaidPaise: paid);
+      } else {
+        if (qty == null || qty <= 0 || total == null || !total.isFinite || total <= 0 || total > 1000000000 || (total * 100).round() < paid) {
+          throw StateError('Enter valid quantity and total not below recorded payments.');
+        }
+        await controller.updateStockMovement(transactionId: doc.id, productId: '${d['productId']}', oldChange: change, quantity: qty, type: 'Purchase', unitPrice: (total * 100).round() / 100 / qty, party: '${d['party']}', city: '${d['city']}', note: '${d['note'] ?? ''}', date: _date(d));
+      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(remove ? 'Purchase deleted.' : 'Purchase updated.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -238,6 +290,11 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
                 Wrap(spacing: 12, children: [
                   Text('Paid ${_money(_paid(doc.data()))}', style: const TextStyle(color: Colors.green)),
                   Text('Due ${_money(_due(doc.data()))}', style: TextStyle(color: scheme.error)),
+                ]),
+                const Divider(),
+                Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
+                  TextButton.icon(onPressed: busy || !verified ? null : () => correctPurchase(doc, remove: false), icon: const Icon(Icons.edit_outlined), label: const Text('Edit')),
+                  TextButton.icon(onPressed: busy || !verified ? null : () => correctPurchase(doc, remove: true), style: TextButton.styleFrom(foregroundColor: scheme.error), icon: const Icon(Icons.delete_outline), label: const Text('Delete')),
                 ]),
               ]))),
             ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Payment ledger'), children: history.reversed.toList()),
