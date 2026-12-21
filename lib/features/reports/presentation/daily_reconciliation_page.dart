@@ -534,11 +534,24 @@ class _DriverFormState extends State<_DriverForm> {
                 if (!form.currentState!.validate()) {
                   return;
                 }
-                if (_value(values, 'credit') > _value(values, 'sales') ||
-                    ((_value(values, 'other') > 0 || _value(values, 'withdrawal') > 0 || _value(values, 'added') > 0) && notes.text.trim().isEmpty)) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check credit and enter required reasons.')));
+                if (_value(values, 'credit') > _value(values, 'sales')) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Today pending credit cannot exceed total sales. Check section 2.')),
+                  );
                   return;
                 }
+                final requiredReasons = <String>[
+                  if (_value(values, 'other') > 0) 'other expenses',
+                  if (_value(values, 'withdrawal') > 0) 'cash withdrawal',
+                  if (_value(values, 'added') > 0) 'cash addition',
+                ];
+                if (requiredReasons.isNotEmpty && notes.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Enter a reason for ${requiredReasons.join(', ')}.')),
+                  );
+                  return;
+                }
+                // Cash shortages and excesses are allowed for admin review.
                 Navigator.pop(context, values);
               },
               child: const Text('Submit for approval'),
