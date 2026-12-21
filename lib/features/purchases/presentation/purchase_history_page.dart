@@ -1,7 +1,6 @@
 import '../../../app_exports.dart';
 import '../../reports/presentation/supplier_debt_page.dart';
 
-import 'package:intl/intl.dart' show NumberFormat;
 import 'package:excel_plus/excel_plus.dart' as xlsx;
 import 'package:pdf/widgets.dart' as pw;
 
@@ -75,8 +74,22 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     return _initialPaise(d) + (payments is List ? payments.whereType<Map>().fold<int>(0, (runningTotal, p) => runningTotal + ((p['paise'] as num?)?.round() ?? 0)) : 0);
   }
   int _duePaise(Map<String, dynamic> d) => (_total(d) * 100).round() - _paidPaise(d);
-  final _format = NumberFormat('#,##,##0.00', 'en_IN');
-  String _money(int paise) => _format.format(paise / 100);
+  String _format(double value) {
+    final parts = value.abs().toStringAsFixed(2).split('.');
+    var whole = parts.first;
+    if (whole.length > 3) {
+      final last = whole.substring(whole.length - 3);
+      var prefix = whole.substring(0, whole.length - 3);
+      final groups = <String>[];
+      while (prefix.length > 2) {
+        groups.insert(0, prefix.substring(prefix.length - 2));
+        prefix = prefix.substring(0, prefix.length - 2);
+      }
+      whole = [prefix, ...groups, last].join(',');
+    }
+    return '${value < 0 ? '-' : ''}$whole.${parts.last}';
+  }
+  String _money(int paise) => _format(paise / 100);
   int _status(Map<String, dynamic> d) => _duePaise(d) <= 0 ? 1 : _paidPaise(d) > 0 ? 2 : 3;
   List<String> get _statuses => [_text('All', 'அனைத்தும்'), _text('Paid', 'செலுத்தியது'), _text('Partial', 'பகுதி'), _text('Unpaid', 'செலுத்தவில்லை')];
   Widget _paymentSummary(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
@@ -621,7 +634,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         const SizedBox(width: 6),
         if (!purchase) Tooltip(message: code == 'B' ? 'Buy' : code == 'S' ? 'Sale' : code == 'E' ? 'Expense' : 'Loss', child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(7)), child: Text(code, style: TextStyle(color: color, fontWeight: FontWeight.bold)))),
         const SizedBox(width: 8),
-        Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: Text(_format.format(total), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800)))),
+        Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: Text(_format(total), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800)))),
       ]),
     );
     return Column(key: ValueKey(doc.id), children: [
@@ -750,7 +763,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               Text('${docs.length} ${_text('records', 'பதிவுகள்')}'),
               if (tab == 0) Tooltip(message: _text('Current purchase balances, not cash paid during selected dates.', 'தற்போதைய கொள்முதல் நிலுவை'), child: const Icon(Icons.info_outline, size: 18)),
             ]),
-            Text(_format.format(sum), style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+            Text(_format(sum), style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
             if (tab == 0) ...[
               const Divider(),
               _paymentSummary(docs),
@@ -811,7 +824,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(_format.format(dailyTotal), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text(_format(dailyTotal), style: const TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(width: 6),
                     const Icon(Icons.expand_more),
                   ],
