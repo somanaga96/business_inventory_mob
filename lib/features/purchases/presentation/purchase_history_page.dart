@@ -635,6 +635,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         if (!purchase) Tooltip(message: code == 'B' ? 'Buy' : code == 'S' ? 'Sale' : code == 'E' ? 'Expense' : 'Loss', child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(7)), child: Text(code, style: TextStyle(color: color, fontWeight: FontWeight.bold)))),
         const SizedBox(width: 8),
         Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: Text(_format(total), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800)))),
+        const SizedBox(width: 4),
+        Icon(open ? Icons.expand_less : Icons.expand_more, size: 18, color: scheme.onSurfaceVariant),
       ]),
     );
     return Column(key: ValueKey(doc.id), children: [
@@ -647,14 +649,14 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         _paymentSummary([doc]),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: LinearProgressIndicator(value: (_paidPaise(data) / (total * 100)).clamp(0.0, 1.0).toDouble(), color: Colors.green, backgroundColor: scheme.errorContainer, borderRadius: BorderRadius.circular(5))),
       ],
-      if (linked && (pending || open)) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Align(alignment: Alignment.centerLeft, child: Text('${data['party']} · ${data['city']}'))),
-      if (linked && (pending || open)) TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(_text('Supplier Debt', 'வழங்குநர் கடன்'))), body: SupplierDebtPage(purchaseId: doc.id)))), icon: const Icon(Icons.account_balance_wallet_outlined), label: Text(_text('Payment', 'பணம் செலுத்து'))),
+      if (linked) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Align(alignment: Alignment.centerLeft, child: Text('${data['party']} · ${data['city']}'))),
+      if (linked && open) TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(_text('Supplier Debt', 'வழங்குநர் கடன்'))), body: SupplierDebtPage(purchaseId: doc.id)))), icon: const Icon(Icons.account_balance_wallet_outlined), label: Text(_text('Payment', 'பணம் செலுத்து'))),
       if (open && linked) ExpansionTile(title: Text(_text('Payment history', 'பணம் செலுத்திய வரலாறு')), dense: true, children: [
         ListTile(dense: true, title: Text(_text('Initial payment', 'முதல் செலுத்துதல்')), trailing: Text(_money(_initialPaise(data)))),
         ListTile(dense: true, title: Text(_text('Later payments', 'பின்னர் செலுத்தியது')), trailing: Text(_money(_paidPaise(data) - _initialPaise(data)))),
         if (data['supplierPayments'] is List) for (final payment in (data['supplierPayments'] as List).whereType<Map>()) ListTile(dense: true, title: Text(payment['date'] is Timestamp ? _date((payment['date'] as Timestamp).toDate()) : 'Unknown date'), trailing: Text(_money((payment['paise'] as num?)?.round() ?? 0))),
       ]),
-      if (open || purchase) Wrap(alignment: WrapAlignment.end, children: [
+      if (open) Wrap(alignment: WrapAlignment.end, children: [
         TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
         TextButton.icon(style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: () { setState(() => expandedId = null); _deleteMovement(doc); }, icon: const Icon(Icons.delete_outline), label: Text(_text('Delete', 'நீக்கு'))),
       ]),
@@ -745,7 +747,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
           const SizedBox(height: 8),
           TextField(
             controller: searchController,
-            onChanged: (v) => setState(() => query = v),
+            onChanged: (v) => setState(() { query = v; expandedId = null; }),
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search),
               hintText: _text(
@@ -756,7 +758,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
             ),
           ),
           const SizedBox(height: 14),
-          if (tab == 0) Wrap(spacing: 6, children: [for (var i = 0; i < _statuses.length; i++) ChoiceChip(label: Text(_statuses[i]), selected: paymentFilter == i, onSelected: (_) => setState(() => paymentFilter = i))]),
+          if (tab == 0) Wrap(spacing: 6, children: [for (var i = 0; i < _statuses.length; i++) ChoiceChip(label: Text(_statuses[i]), selected: paymentFilter == i, onSelected: (_) => setState(() { paymentFilter = i; expandedId = null; }))]),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: Text(tab == 0 ? _text('Total purchases', 'மொத்த கொள்முதல்') : _text('Total loss', 'மொத்த இழப்பு'))),
@@ -819,6 +821,11 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               child: ExpansionTile(
                 key: PageStorageKey('purchase-history-$tab-${day.toIso8601String()}'),
                 initiallyExpanded: false,
+                onExpansionChanged: (isExpanded) {
+                  if (expandedId != null && (isExpanded || entries.any((doc) => doc.id == expandedId))) {
+                    setState(() => expandedId = null);
+                  }
+                },
                 title: Text(_date(day), style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Wrap(spacing: 8, children: [Text('${entries.length} ${_text('transactions', 'பதிவுகள்')}'), if (tab == 0) Text(due <= 0 ? _text('Fully paid', 'முழுவதும் செலுத்தியது') : '${_text('Due', 'நிலுவை')} ${_money(due)}', style: TextStyle(color: due <= 0 ? (Theme.of(context).brightness == Brightness.dark ? Colors.green.shade200 : Colors.green.shade900) : Theme.of(context).colorScheme.error))]),
                 trailing: Row(
