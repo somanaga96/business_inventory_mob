@@ -172,10 +172,10 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       }
       final filtered = groups.entries.where((entry) => (widget.purchaseId == null || entry.value.any((doc) => doc.id == widget.purchaseId)) && entry.key.contains(query.trim()) && (city.isEmpty || entry.value.first.data()['city'].toString().trim().toLowerCase() == city)).toList();
       final visible = filtered.where((entry) {
-        final due = entry.value.fold<int>(0, (sum, doc) => sum + _due(doc.data()));
+        final due = entry.value.fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
         return status == 2 || (status == 0 ? due > 0 : due <= 0);
       }).toList();
-      final purchases = filtered.expand((entry) => entry.value).fold<int>(0, (sum, doc) => sum + _purchaseValue(doc.data()));
+      final purchases = filtered.expand((entry) => entry.value).fold<int>(0, (runningTotal, doc) => runningTotal + _purchaseValue(doc.data()));
       final total = filtered.expand((entry) => entry.value).fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
       final verified = !data.metadata.isFromCache && !data.metadata.hasPendingWrites;
       return ListView(padding: const EdgeInsets.all(16), children: [
