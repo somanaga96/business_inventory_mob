@@ -842,6 +842,9 @@ class FirebaseInventoryDataSource {
     required String note,
     required DateTime date,
   }) async {
+    if (quantity <= 0 || !unitPrice.isFinite || unitPrice < 0) {
+      throw StateError('Invalid quantity or price.');
+    }
     final inventory = _firestore.collection('inventory').doc(productId);
     final movement = _firestore.collection('transactions').doc(transactionId);
     final newChange = type == 'Purchase' ? quantity : -quantity;
@@ -849,11 +852,21 @@ class FirebaseInventoryDataSource {
       final snapshot = await transaction.get(inventory);
       final original = await transaction.get(movement);
       final data = original.data();
-      if (data?['supplierInitialPaidPaise'] != null) {
-        throw StateError('Credit purchases cannot be edited or deleted from stock history.');
-      }
+
       if (data == null || data['productId'] != productId || data['type'] != type || (data['change'] as num?)?.toInt() != oldChange) {
         throw StateError('Movement changed or no longer exists. Reload first.');
+      }
+      if (data['supplierInitialPaidPaise'] != null) {
+        final payments = data['supplierPayments'];
+        final paid = (data['supplierInitialPaidPaise'] as num).round() +
+            (payments is List ? payments.whereType<Map>().fold<int>(0, (sum, payment) => sum + ((payment['paise'] as num?)?.round() ?? 0)) : 0);
+        if ((quantity * unitPrice * 100).round() < paid) {
+          throw StateError('Purchase total cannot be below recorded payments.');
+        }
+        if (party != data['party'] || city != data['city'] ||
+            Timestamp.fromDate(date) != data['transactionDate']) {
+          throw StateError('Keep supplier, city and date unchanged for linked purchases.');
+        }
       }
       if (!snapshot.exists) throw StateError('Product no longer exists.');
       final current = (snapshot.data()?['quantity'] as num?)?.toInt() ?? 0;
