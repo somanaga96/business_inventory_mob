@@ -859,7 +859,7 @@ class FirebaseInventoryDataSource {
       if (data['supplierInitialPaidPaise'] != null) {
         final payments = data['supplierPayments'];
         final paid = (data['supplierInitialPaidPaise'] as num).round() +
-            (payments is List ? payments.whereType<Map>().fold<int>(0, (sum, payment) => sum + ((payment['paise'] as num?)?.round() ?? 0)) : 0);
+            (payments is List ? payments.whereType<Map>().fold<int>(0, (runningTotal, payment) => runningTotal + ((payment['paise'] as num?)?.round() ?? 0)) : 0);
         if ((quantity * unitPrice * 100).round() < paid) {
           throw StateError('Purchase total cannot be below recorded payments.');
         }
