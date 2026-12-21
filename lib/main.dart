@@ -912,7 +912,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                 tab == 13 ||
                 tab == 14 ||
                 tab == 15 ||
-                tab == 16 || tab == 17 || tab == 18
+                tab == 16 || tab == 17 || tab == 18 || tab == 19
             ? null
             : SizedBox(
                 width: billButtonWidth,
