@@ -914,6 +914,8 @@ class _InventoryHomeState extends State<InventoryHome> {
                 tab == 15 ||
                 tab == 16 || tab == 17 || tab == 18 || tab == 19
             ? null
+            : tab == 4
+            ? FloatingActionButton.small(onPressed: openPurchase, tooltip: 'Purchase', child: const Icon(Icons.add_shopping_cart))
             : SizedBox(
                 width: billButtonWidth,
                 height: billButtonHeight,
@@ -926,7 +928,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                   label: const Text('பொருள் வாங்க'),
                 ),
               ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+        floatingActionButtonLocation: tab == 4 ? FloatingActionButtonLocation.endFloat : FloatingActionButtonLocation.centerFloat,
       );
     },
   );
