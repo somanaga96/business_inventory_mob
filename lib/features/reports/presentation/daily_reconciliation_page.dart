@@ -342,13 +342,12 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
         }
         final totals = _totals(data);
         return ListView(padding: const EdgeInsets.all(12), children: [
-          Text('${data['status']} · Revision ${data['revision']}', style: Theme.of(context).textTheme.titleLarge),
+          _SubmittedSummary(data: data, totals: totals),
           if (snapshot.data!.metadata.isFromCache) const Text('Cached report; connect to verify latest status.'),
-          if ('${data['reason'] ?? ''}'.isNotEmpty) Text('Admin reason: ${data['reason']}'),
-          for (final e in _fields.entries) ListTile(title: Text(e.value), trailing: Text(_money(_value(data, e.key)))),
-          for (final k in ['expenses', 'cashIn', 'cashOut', 'closing']) ListTile(title: Text(k), trailing: Text(_money(_value(totals, k)))),
-          Text('Counted minus expected: ${_money(_value(data, 'counted') - _value(totals, 'closing'))}'),
-          Text('Notes: ${data['notes'] ?? ''}'),
+          if ('${data['reason'] ?? ''}'.trim().isNotEmpty)
+            Card(child: ListTile(title: const Text('Admin reason'), subtitle: Text('${data['reason']}'))),
+          if ('${data['notes'] ?? ''}'.trim().isNotEmpty)
+            Card(child: ListTile(title: const Text('Driver notes'), subtitle: Text('${data['notes']}'))),
           if (!widget.admin && today && data['status'] == 'Rejected') FilledButton(onPressed: busy ? null : () => edit(data), child: const Text('Correct and resubmit')),
           if (widget.admin) FilledButton(onPressed: busy ? null : () => review(data), child: const Text('Compare with live app records')),
           if (widget.admin && data['comparison'] is Map) OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _Comparison(data: data, app: Map<String,dynamic>.from(data['comparison'] as Map), actionable: false))), child: const Text('View approved comparison snapshot')),
@@ -359,8 +358,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
             }
           }, child: const Text('Reopen with reason')),
           if (widget.admin) OutlinedButton(onPressed: busy ? null : () => share(data), child: const Text('Share PDF')),
-          const Divider(),
-          const Text('Revision history'),
+          Card(child: ExpansionTile(title: const Text('Revision history'), leading: const Icon(Icons.history), children: [
           StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
             stream: reports.doc(key).collection('events').orderBy('at', descending: true).snapshots(),
             builder: (context, history) {
@@ -375,9 +373,116 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
                       ListTile(title: Text(e.value), trailing: Text(_money(_value(Map<String,dynamic>.from(event['values'] as Map), e.key))))]),
               ]);
             }),
+          ])),
         ]);
       })),
   ]);
+}
+
+String _reportMoney(int paise) {
+  final digits = (paise.abs() ~/ 100).toString();
+  final tail = digits.length > 3 ? digits.substring(digits.length - 3) : digits;
+  var head = digits.length > 3 ? digits.substring(0, digits.length - 3) : '';
+  final groups = <String>[tail];
+  while (head.isNotEmpty) {
+    final start = head.length > 2 ? head.length - 2 : 0;
+    groups.insert(0, head.substring(start));
+    head = head.substring(0, start);
+  }
+  return '${paise < 0 ? '-' : ''}₹${groups.join(',')}.${(paise.abs() % 100).toString().padLeft(2, '0')}';
+}
+
+class _SubmittedSummary extends StatelessWidget {
+  const _SubmittedSummary({required this.data, required this.totals});
+  final Map<String, dynamic> data;
+  final Map<String, dynamic> totals;
+
+  Widget line(String label, int amount) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    child: Row(children: [
+      Expanded(child: Text(label)),
+      const SizedBox(width: 8),
+      Text(_reportMoney(amount), style: const TextStyle(fontWeight: FontWeight.w600)),
+    ]),
+  );
+
+  Widget section(String title, IconData icon, int amount, List<String> keys) =>
+      Card(child: ExpansionTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(_reportMoney(amount)),
+        children: [for (final k in keys) line(_fields[k]!, _value(data, k))],
+      ));
+
+  Widget metric(String label, int amount, Color color) => Card(
+    child: Padding(padding: const EdgeInsets.all(12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label),
+        const SizedBox(height: 6),
+        Text(_reportMoney(amount), style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.bold)),
+      ],
+    )),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final green = theme.brightness == Brightness.dark ? Colors.greenAccent : Colors.green.shade800;
+    final amber = theme.brightness == Brightness.dark ? Colors.amberAccent : Colors.orange.shade900;
+    final status = '${data['status']}';
+    final statusColor = status == 'Approved' ? green : status == 'Rejected' ? colors.error : amber;
+    final statusLabel = status == 'Submitted' ? 'Pending admin approval' : status;
+    final submitted = _time(data['submittedAt']);
+    final counted = _value(data, 'counted');
+    final expected = _value(totals, 'closing');
+    final difference = counted - expected;
+    final differenceColor = difference < 0 ? colors.error : green;
+    final cashIn = _value(totals, 'cashIn');
+    final cashOut = _value(totals, 'cashOut');
+    final expenses = _value(totals, 'expenses');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Card(child: ListTile(
+        leading: Icon(status == 'Approved' ? Icons.check_circle_outline : status == 'Rejected' ? Icons.cancel_outlined : Icons.schedule, color: statusColor),
+        title: Text(statusLabel, style: TextStyle(color: statusColor, fontWeight: FontWeight.bold)),
+        subtitle: Text('Revision ${data['revision']}${submitted == null ? '' : ' · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(submitted))}'}'),
+      )),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Actual cash in hand'),
+          const SizedBox(height: 4),
+          Text(_reportMoney(counted), style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+          const Divider(),
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Expected cash'),
+              Text(_reportMoney(expected), style: theme.textTheme.titleMedium),
+            ])),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(difference < 0 ? 'Cash shortage' : difference > 0 ? 'Cash excess' : 'Cash matched'),
+              Text(_reportMoney(difference), style: theme.textTheme.titleMedium?.copyWith(color: differenceColor, fontWeight: FontWeight.bold)),
+            ])),
+          ]),
+        ],
+      ))),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: metric('Opening cash', _value(data, 'opening'), colors.onSurface)),
+        Expanded(child: metric('Total expenses', expenses, colors.onSurface)),
+      ]),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: metric('Cash in', cashIn, green)),
+        Expanded(child: metric('Cash out', cashOut, colors.error)),
+      ]),
+      const Padding(padding: EdgeInsets.fromLTRB(8, 12, 8, 4), child: Text('Report breakdown', style: TextStyle(fontWeight: FontWeight.bold))),
+      section('Sales & collections', Icons.account_balance_wallet_outlined, cashIn - _value(data, 'added'), ['sales', 'credit', 'oldCredit']),
+      section('Business expenses', Icons.receipt_long, expenses, ['fuel', 'salary', 'food', 'other']),
+      section('Purchases & transfers', Icons.inventory_2_outlined, _value(data, 'purchase') + _value(data, 'withdrawal') - _value(data, 'added'), ['purchase', 'withdrawal', 'added']),
+      if (status == 'Submitted')
+        const Padding(padding: EdgeInsets.all(12), child: Text('Report submitted. Awaiting admin review.')),
+    ]);
+  }
 }
 
 Future<String?> _reason(BuildContext context, String title) async {
@@ -499,7 +604,7 @@ class _DriverFormState extends State<_DriverForm> {
               ),
             const SizedBox(height: 12),
             TextField(controller: notes, decoration: const InputDecoration(
-              labelText: 'Other expenses / cash transfer reason',
+              labelText: 'Other expenses / cash transfer reason (optional)',
               border: OutlineInputBorder(),
             )),
             const SizedBox(height: 12),
