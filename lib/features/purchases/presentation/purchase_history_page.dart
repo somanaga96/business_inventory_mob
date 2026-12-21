@@ -637,7 +637,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         if (data['supplierPayments'] is List) for (final payment in (data['supplierPayments'] as List).whereType<Map>()) ListTile(dense: true, title: Text(payment['date'] is Timestamp ? _date((payment['date'] as Timestamp).toDate()) : 'Unknown date'), trailing: Text(_money((payment['paise'] as num?)?.round() ?? 0))),
       ],
       if (open) Wrap(alignment: WrapAlignment.end, children: [
-        if (!linked) TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
+        TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
         TextButton.icon(style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: () { setState(() => expandedId = null); _deleteMovement(doc); }, icon: const Icon(Icons.delete_outline), label: Text(_text('Delete', 'நீக்கு'))),
       ]),
     ]);
