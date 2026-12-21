@@ -659,41 +659,161 @@ class _DriverFormState extends State<_DriverForm> {
 
 class _Comparison extends StatelessWidget {
   const _Comparison({required this.data, required this.app, required this.actionable});
-  final Map<String,dynamic> data, app;
+  final Map<String, dynamic> data, app;
   final bool actionable;
+
   @override
   Widget build(BuildContext context) {
     final driver = _totals(data);
-    final labels = {..._fields, 'expenses':'Total expenses', 'cashIn':'Cash in', 'cashOut':'Cash out', 'closing':'Closing cash'}..remove('counted');
-    final mismatch = app['incomplete'] == true || labels.keys.any((k) => app[k] == null || _value(driver,k) != _value(app,k)) ||
-        _value(data,'counted') != _value(driver,'closing');
-    return Scaffold(appBar: AppBar(title: const Text('Report comparison')),
+    final labels = {..._fields, 'expenses': 'Total expenses', 'cashIn': 'Cash in',
+      'cashOut': 'Cash out', 'closing': 'Closing cash'}..remove('counted');
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final green = theme.brightness == Brightness.dark ? Colors.greenAccent : Colors.green.shade800;
+    final amber = theme.brightness == Brightness.dark ? Colors.amberAccent : Colors.orange.shade900;
+    bool matches(String k) => app[k] != null && _value(driver, k) == _value(app, k);
+    final matched = labels.keys.where(matches).length;
+    final missing = labels.keys.where((k) => app[k] == null).length;
+    final different = labels.length - matched - missing;
+    final counted = _value(data, 'counted');
+    final driverDifference = counted - _value(driver, 'closing');
+    final appDifference = app['closing'] == null ? null : counted - _value(app, 'closing');
+    final mismatch = app['incomplete'] == true || matched != labels.length || driverDifference != 0;
+
+    Widget amountLine(String label, String amount, {Color? color}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Expanded(child: Text(label)),
+        const SizedBox(width: 8),
+        Text(amount, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+      ]),
+    );
+
+    Widget comparisonRow(String k) {
+      final available = app[k] != null;
+      final same = matches(k);
+      final color = !available ? amber : same ? green : colors.error;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(!available ? Icons.help_outline : same ? Icons.check_circle_outline : Icons.error_outline, color: color, size: 16),
+            const SizedBox(width: 6),
+            Expanded(child: Text(labels[k]!, style: const TextStyle(fontWeight: FontWeight.w500))),
+          ]),
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(child: Text('Driver: ${_reportMoney(_value(driver, k))}', style: theme.textTheme.bodySmall)),
+            Expanded(child: Text(available ? 'App: ${_reportMoney(_value(app, k))}' : 'App: Unavailable',
+              textAlign: TextAlign.end, style: theme.textTheme.bodySmall?.copyWith(color: color))),
+          ]),
+          if (available && !same)
+            Text('Driver minus app: ${_reportMoney(_value(driver, k) - _value(app, k))}', style: TextStyle(color: color)),
+        ]),
+      );
+    }
+
+    Widget section(String title, List<String> keys, String totalKey) {
+      final count = keys.where(matches).length;
+      final allMatch = count == keys.length;
+      final unavailable = keys.any((k) => app[k] == null);
+      return Card(child: ExpansionTile(
+        key: PageStorageKey(title),
+        initiallyExpanded: !allMatch,
+        leading: Icon(allMatch ? Icons.check_circle_outline : Icons.warning_amber_rounded,
+          color: allMatch ? green : unavailable ? amber : colors.error),
+        title: Text(title),
+        subtitle: Text('$count/${keys.length} matched · ${_reportMoney(_value(driver, totalKey))}'),
+        children: [for (final k in keys) comparisonRow(k)],
+      ));
+    }
+
+    Widget metric(String label, String k) => Expanded(child: Card(child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: theme.textTheme.bodySmall),
+        const SizedBox(height: 4),
+        Text(_reportMoney(_value(driver, k)), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        Text(matches(k) ? 'Matched' : app[k] == null ? 'App unavailable' : 'Different',
+          style: theme.textTheme.bodySmall?.copyWith(color: matches(k) ? green : app[k] == null ? amber : colors.error)),
+      ]),
+    )));
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Review driver report')),
+      bottomNavigationBar: actionable ? SafeArea(
+        minimum: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Row(children: [
+          Expanded(child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: colors.error),
+            icon: const Icon(Icons.close),
+            label: const Text('Reject'),
+            onPressed: () async {
+              final reason = await _reason(context, 'Reject report');
+              if (reason != null && context.mounted) {
+                Navigator.pop(context, (status: 'Rejected', reason: reason));
+              }
+            },
+          )),
+          const SizedBox(width: 12),
+          Expanded(child: FilledButton.icon(
+            icon: const Icon(Icons.check),
+            label: const Text('Approve'),
+            onPressed: () async {
+              final reason = mismatch ? await _reason(context, 'Approve with difference') : '';
+              if (reason != null && context.mounted) {
+                Navigator.pop(context, (status: 'Approved', reason: reason));
+              }
+            },
+          )),
+        ]),
+      ) : null,
       body: ListView(padding: const EdgeInsets.all(12), children: [
-        if (app['incomplete'] == true) const Text('Incomplete cash tracking or legacy credit data. Verify manually.'),
-        const Text('Expense categories inferred from recorded names. Pending credit is measured at the selected day cutoff.'),
-        const Row(children: [Expanded(child: Text('Particulars')), Expanded(child: Text('Driver', textAlign: TextAlign.end)), Expanded(child: Text('App', textAlign: TextAlign.end))]),
-        for (final e in labels.entries) Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Row(children: [
-          Expanded(child: Text(e.value)),
-          Expanded(child: Text(_money(_value(driver,e.key)), textAlign: TextAlign.end)),
-          Expanded(child: Text(app[e.key] == null ? 'Unavailable' : _money(_value(app,e.key)), textAlign: TextAlign.end,
-            style: TextStyle(color: app[e.key] == null || _value(driver,e.key) != _value(app,e.key) ? Colors.red : Colors.green))),
-        ])),
-        Text('Actual counted: ${_money(_value(data,'counted'))}'),
-        if (app['closing'] != null) Text('Counted minus app: ${_money(_value(data,'counted') - _value(app,'closing'))}'),
-        if (actionable) ...[
-          FilledButton(onPressed: () async {
-            final reason = mismatch ? await _reason(context, 'Approve with difference') : '';
-            if (reason != null && context.mounted) {
-              Navigator.pop(context, (status:'Approved', reason:reason));
-            }
-          }, child: const Text('Approve')),
-          OutlinedButton(onPressed: () async {
-            final reason = await _reason(context, 'Reject report');
-            if (reason != null && context.mounted) {
-              Navigator.pop(context, (status:'Rejected', reason:reason));
-            }
-          }, child: const Text('Reject')),
-        ],
-      ]));
+        Text('${data['date']} · Revision ${data['revision']} · ${data['status']}'),
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$matched / ${labels.length} fields matched', style: theme.textTheme.titleLarge?.copyWith(color: matched == labels.length ? green : amber)),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: matched / labels.length, color: green),
+            const SizedBox(height: 8),
+            Text('$different different · $missing unavailable'),
+            if (app['incomplete'] == true)
+              Text('Incomplete cash tracking or legacy credit data. Verify manually.', style: TextStyle(color: amber)),
+          ],
+        ))),
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Cash verification', style: theme.textTheme.titleMedium),
+            amountLine('Expected cash (app)', app['closing'] == null ? 'Unavailable' : _reportMoney(_value(app, 'closing'))),
+            amountLine('Driver expected cash', _reportMoney(_value(driver, 'closing'))),
+            amountLine('Actual cash counted', _reportMoney(counted)),
+            const Divider(),
+            Text(appDifference == null ? 'App cash difference unavailable' : appDifference < 0 ? 'Cash shortage' : appDifference > 0 ? 'Cash excess' : 'Cash matched'),
+            if (appDifference != null)
+              Text(_reportMoney(appDifference.abs()), style: theme.textTheme.headlineMedium?.copyWith(color: appDifference < 0 ? colors.error : green, fontWeight: FontWeight.bold)),
+            amountLine('Counted minus driver expected', _reportMoney(driverDifference), color: driverDifference < 0 ? colors.error : green),
+          ],
+        ))),
+        if (matched != labels.length)
+          Card(child: ExpansionTile(
+            initiallyExpanded: true,
+            leading: Icon(Icons.warning_amber_rounded, color: amber),
+            title: const Text('Needs attention'),
+            children: [for (final k in labels.keys.where((k) => !matches(k))) comparisonRow(k)],
+          )),
+        Row(children: [metric('Opening cash', 'opening'), metric('Total sales', 'sales')]),
+        Row(children: [metric('Cash in', 'cashIn'), metric('Cash out', 'cashOut')]),
+        const Padding(padding: EdgeInsets.all(8), child: Text('Detailed comparison', style: TextStyle(fontWeight: FontWeight.bold))),
+        section('Sales & collections', ['sales', 'credit', 'oldCredit'], 'sales'),
+        section('Business expenses', ['fuel', 'salary', 'food', 'other', 'expenses'], 'expenses'),
+        section('Purchases & transfers', ['purchase', 'withdrawal', 'added'], 'purchase'),
+        section('Cash summary', ['opening', 'cashIn', 'cashOut', 'closing'], 'closing'),
+        if ('${data['notes'] ?? ''}'.trim().isNotEmpty)
+          Card(child: ListTile(title: const Text('Driver notes'), subtitle: Text('${data['notes']}'))),
+        if ('${data['reason'] ?? ''}'.trim().isNotEmpty)
+          Card(child: ListTile(title: const Text('Admin reason'), subtitle: Text('${data['reason']}'))),
+        const Padding(padding: EdgeInsets.all(8), child: Text('Expense categories inferred from recorded names. Pending credit is measured at the selected day cutoff.')),
+      ]),
+    );
   }
 }
