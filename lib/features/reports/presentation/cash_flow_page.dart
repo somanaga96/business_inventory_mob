@@ -68,7 +68,18 @@ class _CashFlowPageState extends State<CashFlowPage> {
   int page = 0;
   String? expandedMovement;
   int cents(dynamic v) => v is num && v.isFinite ? (v * 100).round() : 0;
-  String money(int v) => 'Rs ${(v / 100).toStringAsFixed(2)}';
+  String money(int v) {
+    final digits = (v.abs() ~/ 100).toString();
+    final groups = <String>[];
+    var remaining = digits;
+    var width = 3;
+    while (remaining.length > width) {
+      groups.insert(0, remaining.substring(remaining.length - width));
+      remaining = remaining.substring(0, remaining.length - width);
+      width = 2;
+    }
+    return 'Rs ${v < 0 ? '-' : ''}${[remaining, ...groups].join(',')}.${(v.abs() % 100).toString().padLeft(2, '0')}';
+  }
   DateTime day(DateTime d) => DateTime(d.year,d.month,d.day);
   DateTime? time(dynamic v) => v is Timestamp ? v.toDate() : null;
   String date(DateTime d) => '${d.day}/${d.month}/${d.year}';
@@ -219,7 +230,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
       await SharePlus.instance.share(ShareParams(files:[XFile.fromData(Uint8List.fromList(bytes),mimeType:format=='PDF'?'application/pdf':format=='Excel'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv')],fileNameOverrides:['cash_flow.$ext']));
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Export failed')));}
   }
-  List<Widget> financialReport(List<QueryDocumentSnapshot<Map<String,dynamic>>> docs, List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs, DateTime from, DateTime until) {
+  List<Widget> financialReport(List<QueryDocumentSnapshot<Map<String,dynamic>>> docs, List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs, DateTime from, DateTime until, {required DateTime trackingStart, required int opening, required List<_Movement> ledgerEntries, required bool balanceReliable}) {
     const labels = ['Purchase value', 'Sales value', 'Business expenses', 'Stock loss', 'Own withdrawals', 'Initial supplier payments', 'Supplier repayments', 'Initial sales receipts', 'Credit collections', 'Cash additions'];
     final groups = <DateTime, List<int>>{};
     final expenses = <_Movement>[];
@@ -296,18 +307,76 @@ class _CashFlowPageState extends State<CashFlowPage> {
     final deductions = [totals[5], totals[6], totals[2], totals[4]];
     int cashIn(List<int> values) => values[7] + values[8] + values[9];
     int cashOut(List<int> values) => values[5] + values[6] + values[2] + values[4];
+    final theme = Theme.of(context);
+    final green = theme.brightness == Brightness.dark ? Colors.green.shade200 : Colors.green.shade900;
+    final red = theme.colorScheme.error;
+    Widget compact(String label, int amount, {Color? color}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Expanded(child: Text(label)),
+        const SizedBox(width: 8),
+        Flexible(child: Text(money(amount), textAlign: TextAlign.end, style: TextStyle(color: color, fontWeight: FontWeight.w600))),
+      ]),
+    );
+    Widget heading(String label, Color color) => Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+    );
+    Widget amountCard(String label, int amount, Color color) => Expanded(child: Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: color.withValues(alpha: .08), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: theme.textTheme.bodySmall),
+        const SizedBox(height: 5),
+        FittedBox(fit: BoxFit.scaleDown, child: Text(money(amount), style: TextStyle(color: color, fontSize: 19, fontWeight: FontWeight.bold))),
+      ]),
+    ));
+    int balanceBefore(DateTime boundary) => ledgerEntries.where((e) => e.at.isBefore(boundary)).fold<int>(opening, (v, e) => v + e.amount);
+    List<Widget> balances(DateTime first, DateTime last) => [
+      if (balanceReliable && !first.isBefore(trackingStart)) ...[
+        const Divider(),
+        heading('Tracked cash balance (estimated)', theme.colorScheme.primary),
+        compact('Opening cash', balanceBefore(first)),
+        compact('Closing cash', balanceBefore(last)),
+      ] else const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('Opening / closing cash unavailable or incomplete for this period.')),
+    ];
+    List<Widget> breakdown(List<int> v) => [
+      heading('Business activity', theme.colorScheme.primary),
+      for (final i in [1,0,2,3]) compact(labels[i], v[i]),
+      const Divider(),
+      heading('Incoming cash', green),
+      for (final i in [7,8,9]) compact(labels[i], v[i]),
+      compact('Actual cash in', cashIn(v), color: green),
+      const Divider(),
+      heading('Outgoing cash', red),
+      for (final i in [5,6,2,4]) compact(labels[i], v[i]),
+      compact('Expenses + withdrawals', v[2]+v[4]),
+      compact('Actual cash out', cashOut(v), color: red),
+      const Divider(),
+      compact('Net cash movement', cashIn(v)-cashOut(v), color: cashIn(v)>=cashOut(v)?green:red),
+    ];
     return [
-      const Text('Financial activity for selected dates, independent of cash tracking start. Purchase and sales values include credit; cash totals use dated payments. Legacy credit receipts without payment details may be incomplete.'),
-      if (expenseTab) TextField(onChanged: (value) => setState(() => expenseQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search expenses or withdrawals')),
-      Card(child: Column(children: [
-        for (final i in (expenseTab ? [2,4] : List<int>.generate(labels.length, (i) => i))) metric(labels[i], totals[i]),
-        metric('Expenses + withdrawals', totals[2]+totals[4]),
-        if (!expenseTab) ...[
-          metric('Actual cash in', cashIn(totals)),
-          metric('Actual cash out', cashOut(totals)),
-          metric('Net cash movement', cashIn(totals) - cashOut(totals)),
-        ],
-      ])),
+      if (expenseTab) ...[
+        TextField(onChanged: (value) => setState(() => expenseQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search expenses or withdrawals')),
+        Card(child: Column(children: [metric(labels[2], totals[2]), metric(labels[4], totals[4]), metric('Expenses + withdrawals', totals[2]+totals[4])])),
+      ] else ...[
+        Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Net cash movement'),
+          Text(money(cashIn(totals)-cashOut(totals)), style: theme.textTheme.headlineMedium?.copyWith(color: cashIn(totals)>=cashOut(totals)?green:red, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Row(children: [amountCard('Cash in', cashIn(totals), green), const SizedBox(width: 8), amountCard('Cash out', cashOut(totals), red)]),
+          ...balances(from, until),
+        ]))),
+        heading('Business activity', theme.colorScheme.primary),
+        Row(children: [amountCard(labels[1], totals[1], green), const SizedBox(width: 8), amountCard(labels[0], totals[0], theme.colorScheme.primary)]),
+        const SizedBox(height: 8),
+        Row(children: [amountCard(labels[2], totals[2], red), const SizedBox(width: 8), amountCard(labels[3], totals[3], red)]),
+        Card(child: Column(children: [
+          ExpansionTile(title: const Text('Incoming cash'), subtitle: Text(money(cashIn(totals)), style: TextStyle(color: green)), childrenPadding: const EdgeInsets.symmetric(horizontal: 12), children: [for (final i in [7,8,9]) compact(labels[i], totals[i])]),
+          ExpansionTile(title: const Text('Outgoing cash'), subtitle: Text(money(cashOut(totals)), style: TextStyle(color: red)), childrenPadding: const EdgeInsets.symmetric(horizontal: 12), children: [for (final i in [5,6,2,4]) compact(labels[i], totals[i]), compact('Expenses + withdrawals', totals[2]+totals[4])]),
+        ])),
+        const Text('Business values include credit. Cash totals use dated payments, independent of tracking start. Legacy payment details may be incomplete.'),
+      ],
       if (!expenseTab) Wrap(spacing: 6, children: [
         for (final mode in ['Daily','Monthly','Table','Bar','Pie']) ChoiceChip(label: Text(mode), selected: cumulativeMode == mode, onSelected: (_) => setState(() => cumulativeMode = mode)),
       ]),
@@ -315,15 +384,20 @@ class _CashFlowPageState extends State<CashFlowPage> {
         for (final d in dates) Card(child: ExpansionTile(
           key: PageStorageKey('financial-$tab-$cumulativeMode-$d'),
           title: Text(!expenseTab && cumulativeMode == 'Monthly' ? '${d.month}/${d.year}' : date(d)),
-          subtitle: expenseTab ? Text(money(groups[d]![2]+groups[d]![4])) : null,
+          subtitle: expenseTab ? Text(money(groups[d]![2]+groups[d]![4])) : Text('In: ${money(cashIn(groups[d]!))} · Out: ${money(cashOut(groups[d]!))}'),
+          trailing: expenseTab ? null : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(money(cashIn(groups[d]!)-cashOut(groups[d]!)), style: TextStyle(color: cashIn(groups[d]!)>=cashOut(groups[d]!)?green:red, fontWeight: FontWeight.bold)),
+            const Icon(Icons.unfold_more, size: 16),
+          ]),
+          childrenPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           children: [
-            for (final i in (expenseTab ? [2,4] : List<int>.generate(labels.length, (i) => i))) metric(labels[i], groups[d]![i]),
-            if (!expenseTab) ...[
-              metric('Actual cash in', cashIn(groups[d]!)),
-              metric('Actual cash out', cashOut(groups[d]!)),
-              metric('Net cash movement', cashIn(groups[d]!) - cashOut(groups[d]!)),
+            if (expenseTab) ...[
+              for (final i in [2,4]) metric(labels[i], groups[d]![i]),
+              for (final e in expenses.where((e) => day(e.at) == d)) movementTile(e),
+            ] else ...[
+              ...breakdown(groups[d]!),
+              ...balances(d.isBefore(from)?from:d, (cumulativeMode == 'Monthly' ? DateTime(d.year,d.month+1) : DateTime(d.year,d.month,d.day+1)).isAfter(until) ? until : (cumulativeMode == 'Monthly' ? DateTime(d.year,d.month+1) : DateTime(d.year,d.month,d.day+1))),
             ],
-            if (expenseTab) for (final e in expenses.where((e) => day(e.at) == d)) movementTile(e),
           ],
         )),
       if (!expenseTab && cumulativeMode == 'Table') SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: [const DataColumn(label: Text('Date')), for (final label in labels) DataColumn(label: Text(label), numeric: true)], rows: [for (final d in dates) DataRow(cells: [DataCell(Text(date(d))), for (final value in groups[d]!) DataCell(Text(money(value)))])])),
@@ -440,7 +514,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
         ]),
         if(unavailable && !reporting) const Text('Cash tracking was not active during this period.'),
         Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Cumulative'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;}))]),
-        if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until),
+        if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until, trackingStart: start, opening: opening, ledgerEntries: entries, balanceReliable: !incomplete && !tx.data!.metadata.isFromCache && !records.data!.metadata.isFromCache && !config.data!.metadata.isFromCache),
         if(!unavailable && tab=='Overview')...[
           Card(child:Column(children:[metric(isToday?'Opening balance today':'Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),if(isToday)metric('Today alone cash in hand',incoming-outgoing),metric(isToday?'Cash in hand today':'Closing cash for selected period',running)])),
           Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
