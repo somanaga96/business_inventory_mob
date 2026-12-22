@@ -39,32 +39,10 @@ class _CashSettlementPageState extends State<CashSettlementPage> {
 
   Future<void> submit() async {
     final date = today;
-    if (busy || widget.admin) return;
-    int? suggested;
-    setState(() => busy = true);
-    try {
-      final report = (await FirebaseFirestore.instance
-          .collection('driverDailyReports').doc('${date}_sales2')
-          .get(const GetOptions(source: Source.server))).data();
-      const incoming = ['opening', 'sales', 'oldCredit', 'added'];
-      const outgoing = ['credit', 'fuel', 'salary', 'food', 'other', 'purchase', 'withdrawal'];
-      if (report != null && ['Submitted', 'Approved'].contains(report['status']) &&
-          [...incoming, ...outgoing].every((key) => report[key] is num)) {
-        suggested = incoming.fold<int>(0, (total, key) => total + amount(report, key)) -
-            outgoing.fold<int>(0, (total, key) => total + amount(report, key));
-      }
-    } catch (_) {
-      // Manual entry remains available if the report cannot be retrieved.
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-    if (!mounted || date != today) return;
-    String counted = '', returned = '', notes = '';
-    String expected = suggested == null ? '' : (suggested / 100).toStringAsFixed(2);
-    bool fullHandover = true;
-    int? parse(String value, {bool signed = false}) {
+    String counted = '', returned = '', expected = '', notes = '';
+    int? parse(String value) {
       final n = double.tryParse(value);
-      return n != null && n.isFinite && (signed || n >= 0) && n.abs() <= 1000000000
+      return n != null && n.isFinite && n >= 0 && n <= 1000000000
           ? (n * 100).round()
           : null;
     }
@@ -72,39 +50,25 @@ class _CashSettlementPageState extends State<CashSettlementPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
         final c = parse(counted);
-        final h = fullHandover ? c : parse(returned);
-        final e = parse(expected, signed: true);
+        final h = parse(returned);
+        final e = parse(expected);
         return AlertDialog(
           title: const Text('Submit cash handover'),
           content: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(suggested == null
-                  ? 'No submitted daily report available. Enter expected cash from your ledger.'
-                  : 'Expected cash from today’s daily driver report.'),
-              TextFormField(initialValue: expected, readOnly: suggested != null,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                decoration: const InputDecoration(labelText: 'Expected driver cash (Rs)'),
-                onChanged: (v) => refresh(() => expected = v)),
+              const Text('Use your daily ledger. Cash differences are allowed.'),
+              TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Expected driver cash (Rs)'), onChanged: (v) => refresh(() => expected = v)),
               TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Actual cash counted (Rs)'), onChanged: (v) => refresh(() => counted = v)),
-              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Hand over all cash'),
-                value: fullHandover, onChanged: (v) => refresh(() {
-                  fullHandover = v;
-                  returned = counted;
-                })),
-              if (fullHandover)
-                ListTile(contentPadding: EdgeInsets.zero, title: const Text('Cash handed to admin'), trailing: Text(h == null ? '—' : money(h)))
-              else
-                TextFormField(initialValue: returned, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Cash handed to admin (Rs)'), onChanged: (v) => refresh(() => returned = v)),
+              TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Cash handed to admin (Rs)'), onChanged: (v) => refresh(() => returned = v)),
               TextField(decoration: const InputDecoration(labelText: 'Notes (optional)'), onChanged: (v) => notes = v),
               if (c != null && e != null) Text('Difference: ${money(c - e)}'),
-              if (c != null && h != null) Text('Remaining: ${money(c - h)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              if (c != null && h != null) Text('Remaining: ${money(c - h)}'),
             ],
           )),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(onPressed: c != null && h != null && e != null && h <= c ? () => Navigator.pop(ctx, <String, dynamic>{'counted': c, 'returned': h, 'expected': e, 'notes': notes.trim(), 'expectedSource': suggested == null ? 'manual' : 'dailyReport'}) : null, child: const Text('Submit')),
+            FilledButton(onPressed: c != null && h != null && e != null && h <= c ? () => Navigator.pop(ctx, <String, dynamic>{'counted': c, 'returned': h, 'expected': e, 'notes': notes.trim()}) : null, child: const Text('Submit')),
           ],
         );
       }),
