@@ -1,3 +1,4 @@
+import 'features/reports/presentation/cash_settlement_page.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -833,6 +834,14 @@ class _InventoryHomeState extends State<InventoryHome> {
                   onTap: restoreProducts,
                 ),
                 const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.swap_horiz),
+                  title: const Text('Cash Settlement'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CashSettlementPage(admin: true)));
+                  },
+                ),
                 ...[
                   'Overview',
                   'Products',
