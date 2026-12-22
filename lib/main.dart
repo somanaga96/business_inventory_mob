@@ -209,7 +209,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
       }
     }
     try {
-      await _setScreenSecurity(username != null && !['admin', 'sales', 'sales1'].contains(username));
+      await _setScreenSecurity(false);
     } on PlatformException {
       if (mounted) {
         setState(() => sessionReady = true);
@@ -279,7 +279,7 @@ class _InventoryProAppState extends State<InventoryProApp> {
 
   Future<void> _completeLogin(AppUser user, String? verifier) async {
     try {
-      await _setScreenSecurity(user.role == UserRole.sales2);
+      await _setScreenSecurity(false);
     } on PlatformException {
       return;
     } on MissingPluginException {
