@@ -153,6 +153,9 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     final expense = _isExpense(data);
     final purchase = _isPurchase(data);
     bool byTotal = purchase;
+    final laterPaid = _paidPaise(data) - _initialPaise(data);
+    final initialPaid = TextEditingController(text: (_initialPaise(data) / 100).toStringAsFixed(2));
+    var paymentMode = _initialPaise(data) == 0 ? 2 : _duePaise(data) == 0 && laterPaid == 0 ? 0 : 1;
     final totalAmount = TextEditingController(text: _total(data).toStringAsFixed(2));
     final description = TextEditingController(text: _productName(data));
     final quantity = TextEditingController(text: '${_qty(data)}');
@@ -161,6 +164,20 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     final city = TextEditingController(text: '${data['city'] ?? ''}');
     final note = TextEditingController(text: '${data['note'] ?? ''}');
     DateTime date = _when(data) ?? DateTime.now();
+    int? purchaseTotal() {
+      final count = int.tryParse(quantity.text);
+      final amount = double.tryParse(byTotal ? totalAmount.text : price.text);
+      if (count == null || count <= 0 || amount == null || !amount.isFinite || amount < 0) return null;
+      final total = byTotal ? amount : amount * count;
+      return total.isFinite && total <= 1000000000 ? (total * 100).round() : null;
+    }
+    int? correctedPaid(int? total) {
+      if (total == null) return null;
+      if (paymentMode == 0) return total - laterPaid;
+      if (paymentMode == 2) return 0;
+      final amount = double.tryParse(initialPaid.text);
+      return amount != null && amount.isFinite && amount >= 0 && amount <= 1000000000 ? (amount * 100).round() : null;
+    }
     final save = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -196,11 +213,38 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 ] else if (purchase || expense)
                   TextField(
                     controller: price,
+                    onChanged: (_) => setDialogState(() {}),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
                     decoration: InputDecoration(labelText: expense ? 'Amount (Rs)' : 'Buy price'),
                   ),
+                if (purchase) ...[
+                  const Divider(),
+                  const Text('Payment details', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Wrap(spacing: 6, children: [
+                    ChoiceChip(label: const Text('Fully paid'), selected: paymentMode == 0, onSelected: (_) => setDialogState(() => paymentMode = 0)),
+                    ChoiceChip(label: const Text('Partial'), selected: paymentMode == 1, onSelected: (_) => setDialogState(() => paymentMode = 1)),
+                    ChoiceChip(label: const Text('Full credit'), selected: paymentMode == 2, onSelected: (_) => setDialogState(() => paymentMode = 2)),
+                  ]),
+                  if (paymentMode == 1)
+                    TextField(controller: initialPaid, onChanged: (_) => setDialogState(() {}),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Paid at purchase (Rs)')),
+                  Builder(builder: (context) {
+                    final total = purchaseTotal();
+                    final paid = correctedPaid(total);
+                    if (total == null || paid == null || paid < 0 || paid + laterPaid > total) {
+                      return const Text('Check purchase amount and payments.');
+                    }
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Initial paid: ${_money(paid)}'),
+                      if (laterPaid > 0) Text('Later payments (retained): ${_money(laterPaid)}'),
+                      Text('Pending supplier credit: ${_money(total - paid - laterPaid)}'),
+                      const Text('Corrects recorded cash on the purchase date. No new payment is made.'),
+                    ]);
+                  }),
+                ],
                 TextField(
                   controller: party,
                   decoration: const InputDecoration(
@@ -239,7 +283,18 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
+              onPressed: () {
+                if (purchase) {
+                  final total = purchaseTotal();
+                  final paid = correctedPaid(total);
+                  if (total == null || paid == null || paid < 0 || paid + laterPaid > total ||
+                      (paid + laterPaid < total && party.text.trim().isEmpty)) {
+                    ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('Check payment amounts and enter supplier name for credit.')));
+                    return;
+                  }
+                }
+                Navigator.pop(dialogContext, true);
+              },
               child: const Text('Save'),
             ),
           ],
@@ -291,6 +346,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               city: city.text.trim(),
               note: note.text.trim(),
               date: date,
+              correctedSupplierInitialPaidPaise: purchase ? correctedPaid(purchaseTotal()) : null,
+              expectedSupplierPaidPaise: purchase ? _paidPaise(data) : null,
             );
           }
         } catch (error) {
@@ -302,7 +359,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         }
       }
     }
-    for (final controller in [description, quantity, price, totalAmount, party, city, note]) {
+    for (final controller in [description, quantity, price, totalAmount, party, city, note, initialPaid]) {
       controller.dispose();
     }
   }
