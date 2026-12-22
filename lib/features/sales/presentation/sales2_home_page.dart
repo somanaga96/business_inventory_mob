@@ -1,3 +1,4 @@
+import '../../reports/presentation/cash_settlement_page.dart';
 import '../../../app_exports.dart';
 import '../../bills/presentation/bills_page.dart';
 import '../../bills/presentation/bills_history_page.dart';
@@ -172,6 +173,10 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
               title: Text(entry.value),
               onTap: () { setState(() => tab = entry.key); Navigator.pop(context); },
             ),
+          ListTile(leading: const Icon(Icons.swap_horiz), title: const Text('Cash Settlement'), onTap: () {
+            Navigator.pop(context);
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CashSettlementPage(admin: false)));
+          }),
           ListTile(leading: const Icon(Icons.fact_check_outlined), title: const Text('Daily Driver Report'), onTap: () {
             Navigator.pop(context);
             Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: SafeArea(child: DailyReconciliationPage(admin: false)))));
