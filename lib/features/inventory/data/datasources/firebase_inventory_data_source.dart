@@ -841,6 +841,8 @@ class FirebaseInventoryDataSource {
     required String city,
     required String note,
     required DateTime date,
+    int? correctedSupplierInitialPaidPaise,
+    int? expectedSupplierPaidPaise,
   }) async {
     if (quantity <= 0 || !unitPrice.isFinite || unitPrice < 0) {
       throw StateError('Invalid quantity or price.');
@@ -856,22 +858,36 @@ class FirebaseInventoryDataSource {
       if (data == null || data['productId'] != productId || data['type'] != type || (data['change'] as num?)?.toInt() != oldChange) {
         throw StateError('Movement changed or no longer exists. Reload first.');
       }
-      if (data['supplierInitialPaidPaise'] != null) {
+      final total = (quantity * unitPrice * 100).round();
+      if (type == 'Purchase') {
+        final oldTotal = (data['purchaseAmountPaise'] as num?)?.round() ??
+            (((data['purchaseQuantity'] ?? data['quantity']) as num) *
+             ((data['buyPrice'] ?? data['unitPrice']) as num) * 100).round();
+        final initial = (data['supplierInitialPaidPaise'] as num?)?.round() ?? oldTotal;
         final payments = data['supplierPayments'];
-        final paid = (data['supplierInitialPaidPaise'] as num).round() +
-            (payments is List ? payments.whereType<Map>().fold<int>(0, (runningTotal, payment) => runningTotal + ((payment['paise'] as num?)?.round() ?? 0)) : 0);
-        if ((quantity * unitPrice * 100).round() < paid) {
+        final later = payments is List ? payments.whereType<Map>().fold<int>(0,
+            (runningTotal, payment) => runningTotal + ((payment['paise'] as num?)?.round() ?? 0)) : 0;
+        if (correctedSupplierInitialPaidPaise != null && expectedSupplierPaidPaise != initial + later) {
+          throw StateError('Supplier payments changed. Reload first.');
+        }
+        final corrected = correctedSupplierInitialPaidPaise ?? initial;
+        if ((correctedSupplierInitialPaidPaise != null || data['supplierInitialPaidPaise'] != null) &&
+            (corrected < 0 || corrected + later > total)) {
           throw StateError('Purchase total cannot be below recorded payments.');
         }
-        if (party != data['party'] || city != data['city'] ||
-            Timestamp.fromDate(date) != data['transactionDate']) {
-          throw StateError('Keep supplier, city and date unchanged for linked purchases.');
+        if (correctedSupplierInitialPaidPaise != null && corrected + later < total && party.trim().isEmpty) {
+          throw StateError('Enter supplier name for credit purchases.');
+        }
+        if ((later > 0 || (data['supplierInitialPaidPaise'] != null && correctedSupplierInitialPaidPaise == null)) &&
+            (party != data['party'] || city != data['city'] || Timestamp.fromDate(date) != data['transactionDate'])) {
+          throw StateError('Keep supplier, city and date unchanged for linked payments.');
         }
       }
       if (!snapshot.exists) throw StateError('Product no longer exists.');
       final current = (snapshot.data()?['quantity'] as num?)?.toInt() ?? 0;
       final after = current - oldChange + newChange;
       if (after < 0) throw StateError('This change would make stock negative.');
+      if (newChange != oldChange || (type == 'Purchase' && unitPrice != ((data['buyPrice'] ?? data['unitPrice']) as num?)?.toDouble())) {
       transaction.update(inventory, {
         'quantity': after,
         // A corrected purchase price must also be reflected in the inventory
@@ -879,6 +895,7 @@ class FirebaseInventoryDataSource {
         if (type == 'Purchase') 'price': unitPrice,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      }
       transaction.update(movement, {
         'quantity': quantity,
         'change': newChange,
@@ -886,6 +903,8 @@ class FirebaseInventoryDataSource {
         if (type == 'Purchase') 'purchaseQuantity': quantity,
         if (type == 'Purchase') 'buyPrice': unitPrice,
         if (type == 'Purchase') 'purchaseAmountPaise': (quantity * unitPrice * 100).round(),
+        if (type == 'Purchase' && correctedSupplierInitialPaidPaise != null)
+          'supplierInitialPaidPaise': correctedSupplierInitialPaidPaise,
         'party': party,
         'city': city,
         'note': note,
