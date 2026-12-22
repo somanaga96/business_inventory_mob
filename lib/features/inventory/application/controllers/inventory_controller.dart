@@ -187,6 +187,8 @@ class InventoryController {
     required String city,
     required String note,
     required DateTime date,
+    int? correctedSupplierInitialPaidPaise,
+    int? expectedSupplierPaidPaise,
   }) => _dataSource.updateStockMovement(
     transactionId: transactionId,
     productId: productId,
@@ -198,6 +200,8 @@ class InventoryController {
     city: city,
     note: note,
     date: date,
+    correctedSupplierInitialPaidPaise: correctedSupplierInitialPaidPaise,
+    expectedSupplierPaidPaise: expectedSupplierPaidPaise,
   );
 
   Future<void> deleteStockMovement({
