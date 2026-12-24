@@ -158,7 +158,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
         ],
       ),
       BillsHistory(controller: widget.controller, products: widget.products, todayOnly: true, readOnly: true, showDailySummary: true, language: widget.language),
-      DebtPage(controller: widget.controller),
+      DebtPage(controller: widget.controller, driverCollected: true),
     ];
 
     return Scaffold(
