@@ -160,6 +160,31 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           final purchase = todayRows.where((row) => row.label.endsWith(' · Purchase')).fold<int>(0, (total, row) => total - row.amount);
           final expense = todayRows.where((row) => row.label.endsWith(' · Expense')).fold<int>(0, (total, row) => total - row.amount);
           final withdrawn = todayRows.where((row) => row.label.endsWith(' · Withdrawal')).fold<int>(0, (total, row) => total - row.amount);
+          if (admin && widget.category == null) {
+            Widget metric(String label, int value) => ListTile(dense: true, visualDensity: VisualDensity.compact, title: Text(label), trailing: Text(money(value)));
+            return Column(children: [
+              Card(child: ExpansionTile(
+                title: const Text('Driver cash in hand (estimated)'),
+                subtitle: Text(money(balance), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)),
+                children: [
+                  metric('Opening cash today', opening),
+                  metric('Sales and credit collected', received),
+                  metric('Purchases', -purchase),
+                  metric('Expenses', -expense),
+                  metric('Withdrawals', -withdrawn),
+                  metric('Cash received from Admin', todayRows.where((row) => row.label == 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount)),
+                  metric('Cash returned to Admin', todayRows.where((row) => row.label == 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount)),
+                  const Divider(),
+                  ListTile(dense: true, title: const Text('Initial allocation'), subtitle: Text('${MaterialLocalizations.of(context).formatCompactDate(cutoff.toDate())} · ${TimeOfDay.fromDateTime(cutoff.toDate()).format(context)}'), trailing: Text(money(initial.round()))),
+                  OutlinedButton(onPressed: offline ? null : () => correctSetup(context, account, cutoff, initial.round(), rows, beforeSetup), child: const Text('Edit initial setup')),
+                  if (beforeSetup.isNotEmpty) const Text('Earlier entries are history only.'),
+                  if (offline) const Text('Driver balance may be incomplete (offline).'),
+                ],
+              )),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: offline ? null : () => transfer(context, account), icon: const Icon(Icons.swap_horiz), label: const Text('Give cash to driver'))),
+              if (offline) const Text('Driver cash actions require a connection.'),
+            ]);
+          }
           if (widget.summaryOnly) {
             final currentRows = rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)).toList();
             int sum(String suffix) => currentRows.where((row) => row.label.endsWith(suffix)).fold<int>(0, (total, row) => total + row.amount);
