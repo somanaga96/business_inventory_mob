@@ -125,7 +125,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
             final at = d['at'];
             final amount = d['amount'];
             if (at is Timestamp && amount is num && !at.toDate().isBefore(cutoff.toDate()) && !at.toDate().isAfter(now)) {
-              rows.add((at: at.toDate(), label: 'Cash received from Admin', amount: amount.round()));
+              rows.add((at: at.toDate(), label: amount < 0 ? 'Cash returned to Admin' : 'Cash received from Admin', amount: amount.round()));
             }
           }
           for (final doc in settlements.data!.docs) {
@@ -182,6 +182,20 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
                 ],
               )),
               SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: offline ? null : () => transfer(context, account), icon: const Icon(Icons.swap_horiz), label: const Text('Give cash to driver'))),
+              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: offline || balance <= 0 ? null : () => receive(context, account, balance), icon: const Icon(Icons.call_received), label: const Text('Receive cash from driver'))),
+              Card(child: ExpansionTile(title: const Text('Cash transfer history'), children: [
+                for (final doc in transfers.data!.docs)
+                  if (doc.data()['at'] is Timestamp && doc.data()['amount'] is num)
+                    ListTile(
+                      title: Text((doc.data()['amount'] as num) < 0 ? 'Cash returned to Admin' : 'Cash given to driver'),
+                      subtitle: Text(MaterialLocalizations.of(context).formatCompactDate((doc.data()['at'] as Timestamp).toDate())),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(money((doc.data()['amount'] as num).round())),
+                        IconButton(icon: const Icon(Icons.edit_outlined), onPressed: offline ? null : () => correctTransfer(context, doc, balance, false)),
+                        IconButton(icon: const Icon(Icons.delete_outline), onPressed: offline ? null : () => correctTransfer(context, doc, balance, true)),
+                      ]),
+                    ),
+              ])),
               if (offline) const Text('Driver cash actions require a connection.'),
             ]);
           }
@@ -208,7 +222,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
                 const SizedBox(height: 12),
                 Row(children: [Expanded(child: headline('Paid sales', money(totalSales - due), Colors.green)), Expanded(child: headline('Pending credit', money(due), Colors.deepOrange))]),
                 const SizedBox(height: 12),
-                headline('Total deductions today', money(-currentRows.where((row) => row.amount < 0).fold<int>(0, (total, row) => total + row.amount)), Theme.of(context).colorScheme.error),
+                headline('Total deductions today', money(-currentRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount)), Theme.of(context).colorScheme.error),
                 const SizedBox(height: 12),
                 DecoratedBox(decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)), child: Padding(padding: const EdgeInsets.all(12), child: headline('Driver cash in hand (estimated)', money(balance), Theme.of(context).colorScheme.onPrimaryContainer))),
                 if (offline) const Text('Offline estimate; may be incomplete'),
@@ -222,7 +236,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               line('Driver-paid expenses', sum(' · Expense')),
               line('Withdrawals by Admin', sum(' · Withdrawal')),
               line('Cash returned to Admin', sum('Cash returned to Admin')),
-              line('Total deductions', currentRows.where((row) => row.amount < 0).fold<int>(0, (total, row) => total + row.amount)),
+              line('Total deductions', currentRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount)),
               const Divider(),
               line('Current estimated cash', balance),
               if (beforeSetup.isNotEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Entries before initial setup are history only; calculation excludes them.')),
@@ -413,4 +427,68 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to record transfer')));
     }
   }
+  bool savingHandover = false;
+
+  Future<void> receive(BuildContext context, DocumentReference<Map<String, dynamic>> account, int balance) async {
+    if (savingHandover) return;
+    setState(() => savingHandover = true);
+    try {
+      var value = (balance / 100).toStringAsFixed(2);
+      final amount = await showDialog<int>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        final n = double.tryParse(value);
+        final paid = n != null && n.isFinite && n > 0 && n <= balance / 100 ? (n * 100).round() : 0;
+        return AlertDialog(title: const Text('Receive cash from driver'), content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Expected cash: ${money(balance)}'),
+          TextFormField(initialValue: value, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Actual cash received (Rs)'), onChanged: (v) => refresh(() => value = v)),
+          Text('Remaining driver cash: ${money(balance - paid)}'),
+          const Text('Overall business cash is unchanged.'),
+        ]), actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: paid > 0 ? () => Navigator.pop(ctx, paid) : null, child: const Text('Confirm received')),
+        ]);
+      }));
+      if (amount == null) return;
+      await account.collection('transfers').add({'amount': -amount, 'at': FieldValue.serverTimestamp(), 'kind': 'handover'});
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cash handover recorded')));
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to record handover')));
+    } finally {
+      if (mounted) setState(() => savingHandover = false);
+    }
+  }
+
+  Future<void> correctTransfer(BuildContext context, QueryDocumentSnapshot<Map<String, dynamic>> doc, int balance, bool remove) async {
+    final old = (doc.data()['amount'] as num).round();
+    final int next;
+    if (remove) {
+      final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Delete cash transfer?'), content: const Text('Driver cash will be recalculated. Overall business cash is unchanged.'), actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+      ]));
+      if (confirmed != true) return;
+      next = 0;
+    } else {
+      final amount = await askAmount(context, 'Correct transfer amount');
+      if (amount == null || amount <= 0) return;
+      next = old < 0 ? -amount : amount;
+    }
+    if (balance - old + next < 0) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Correction would make driver cash negative')));
+      return;
+    }
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final current = (await tx.get(doc.reference)).data();
+        if (current == null || current['amount'] != old) throw StateError('Transfer changed');
+        if (remove) {
+          tx.delete(doc.reference);
+        } else {
+          tx.update(doc.reference, {'amount': next, 'updatedAt': FieldValue.serverTimestamp()});
+        }
+      });
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to correct transfer')));
+    }
+  }
+
 }
