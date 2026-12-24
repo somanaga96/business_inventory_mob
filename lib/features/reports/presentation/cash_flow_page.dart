@@ -1,3 +1,4 @@
+import 'driver_ledger_page.dart';
 import '../../../app_exports.dart';
 import 'dart:math' as math;
 import 'package:excel_plus/excel_plus.dart' as xlsx;
@@ -460,6 +461,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
       return ResponsivePage(children:[
         const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),
         Card(color:primary,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Current estimated money in hand',style:TextStyle(color:Colors.white)),Text(money(balance),style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold)),Text('Tracking since ${date(start)}',style:const TextStyle(color:Colors.white))]))),
+        if(tab=='Overview') DriverLedgerPage(admin: true, overall: balance),
         const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
         if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
