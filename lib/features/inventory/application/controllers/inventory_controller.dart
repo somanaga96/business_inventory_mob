@@ -110,6 +110,7 @@ class InventoryController {
     required String city,
     required String note,
     required DateTime date,
+    bool driverPaid = false,
   }) => _dataSource.recordExpense(
     description: description,
     amount: amount,
@@ -117,6 +118,7 @@ class InventoryController {
     city: city,
     note: note,
     date: date,
+    driverPaid: driverPaid,
   );
 
   Future<List<String>> recordSale({
