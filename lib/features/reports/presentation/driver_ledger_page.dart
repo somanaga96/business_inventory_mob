@@ -105,7 +105,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
                 createdTime.year == at.year && createdTime.month == at.month &&
                 createdTime.day == at.day;
             final effective = at.isBefore(cutoff.toDate()) && sameDay &&
-                createdTime != null && !createdTime.isBefore(cutoff.toDate())
+                !createdTime.isBefore(cutoff.toDate())
                 ? createdTime : at;
             final entry = (at: effective, label: '${d['productName'] ?? d['type']} · ${d['type']}', amount: -paid);
             if (!effective.isBefore(cutoff.toDate()) && !effective.isAfter(now)) {
