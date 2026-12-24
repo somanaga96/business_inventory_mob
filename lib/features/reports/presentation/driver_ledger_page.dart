@@ -1,9 +1,19 @@
 import '../../../app_exports.dart';
 
-class DriverLedgerPage extends StatelessWidget {
-  const DriverLedgerPage({super.key, this.admin = false, this.overall});
+class DriverLedgerPage extends StatefulWidget {
+  const DriverLedgerPage({super.key, this.admin = false, this.overall, this.embedded = false, this.category});
   final bool admin;
   final int? overall;
+  final bool embedded;
+  final String? category;
+  @override
+  State<DriverLedgerPage> createState() => _DriverLedgerPageState();
+}
+
+class _DriverLedgerPageState extends State<DriverLedgerPage> {
+  String filter = 'All';
+  bool get admin => widget.admin;
+  int? get overall => widget.overall;
   String money(int value) => 'Rs ${(value / 100).toStringAsFixed(2)}';
 
   @override
@@ -100,19 +110,24 @@ class DriverLedgerPage extends StatelessWidget {
           final spent = todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total - row.amount);
           final received = todayRows.where((row) => row.amount > 0 && row.label != 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount);
           final offline = config.data!.metadata.isFromCache || transfers.data!.metadata.isFromCache || settlements.data!.metadata.isFromCache || snapshot.data!.metadata.isFromCache;
+          final active = widget.category ?? filter;
+          final visible = todayRows.where((row) => active == 'All' || (active == 'Purchases' && row.label.endsWith(' · Purchase')) || (active == 'Expenses' && row.label.endsWith(' · Expense')) || (active == 'Sales' && row.amount > 0 && row.label != 'Cash received from Admin') || (active == 'Transfers' && (row.label == 'Cash received from Admin' || row.label == 'Cash returned to Admin'))).toList();
+          final purchase = todayRows.where((row) => row.label.endsWith(' · Purchase')).fold<int>(0, (total, row) => total - row.amount);
+          final expense = todayRows.where((row) => row.label.endsWith(' · Expense')).fold<int>(0, (total, row) => total - row.amount);
           final children = <Widget>[
             Card(child: Column(children: [
-              ListTile(title: const Text('Driver cash in hand (estimated)'), trailing: Text(money(balance))),
+              Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Driver cash in hand (estimated)'), const SizedBox(height: 8), Text(money(balance), style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: balance < 0 ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary))])),
               ListTile(title: const Text('Opening cash'), trailing: Text(cutoff.toDate().isAfter(start) ? 'Setup today' : money(opening))),
               if (admin && overall != null) ListTile(title: const Text('Admin cash (estimated)'), trailing: Text(money(overall! - balance))),
               if (admin) OutlinedButton(onPressed: offline ? null : () => transfer(context, account), child: const Text('Give cash to driver')),
             ])),
             if (offline) const Text('Offline estimate; may be incomplete'),
             if (snapshot.data!.metadata.isFromCache) const Text('Offline data'),
-            Card(child: ListTile(title: const Text('Recorded driver-paid purchases and expenses'), trailing: Text(money(spent)))),
+            if (widget.category == null) Card(child: Column(children: [ListTile(title: const Text('Purchases'), trailing: Text(money(purchase))), ListTile(title: const Text('Expenses'), trailing: Text(money(expense))), ListTile(title: const Text('Total cash spent'), trailing: Text(money(spent))), ListTile(title: const Text('Cash received from Admin'), trailing: Text(money(todayRows.where((row) => row.label == 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount)))), ListTile(title: const Text('Cash returned to Admin'), trailing: Text(money(-todayRows.where((row) => row.label == 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount))))])),
             Card(child: ListTile(title: const Text('Sales and credit collected'), trailing: Text(money(received)))),
-            if (todayRows.isEmpty) const ListTile(title: Text('No driver-paid entries today')),
-            for (final row in todayRows) Card(child: ListTile(
+            if (widget.category == null) Wrap(spacing: 8, children: [for (final name in ['All', 'Sales', 'Purchases', 'Expenses', 'Transfers']) ChoiceChip(label: Text(name), selected: filter == name, onSelected: (_) => setState(() => filter = name))]),
+            if (visible.isEmpty) const ListTile(title: Text('No matching entries today')),
+            for (final row in visible) Card(child: ListTile(
               title: Text(row.label),
               subtitle: Text(' ${row.amount < 0 ? 'Recorded by Admin' : 'Collected by Driver'} · ${TimeOfDay.fromDateTime(row.at).format(context)}'),
               trailing: Text(money(row.amount)),
@@ -127,7 +142,7 @@ class DriverLedgerPage extends StatelessWidget {
         );
       },
     );
-    return admin ? content : Scaffold(appBar: AppBar(title: const Text('Daily business ledger')), body: content);
+    return admin || widget.embedded ? content : Scaffold(appBar: AppBar(title: const Text('Daily business ledger')), body: content);
   }
 
   Future<int?> askAmount(BuildContext context, String title) async {
