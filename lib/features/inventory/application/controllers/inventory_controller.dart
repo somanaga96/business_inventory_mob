@@ -90,6 +90,7 @@ class InventoryController {
     required String note,
     required DateTime date,
     int? supplierPaidPaise,
+    int? driverPaidPaise,
   }) => _dataSource.recordTransaction(
     product: product,
     quantity: quantity,
@@ -100,6 +101,7 @@ class InventoryController {
     note: note,
     date: date,
     supplierPaidPaise: supplierPaidPaise,
+    driverPaidPaise: driverPaidPaise,
   );
   Future<void> recordExpense({
     required String description,
