@@ -13,7 +13,6 @@ class DriverLedgerPage extends StatefulWidget {
 class _DriverLedgerPageState extends State<DriverLedgerPage> {
   String filter = 'All';
   bool get admin => widget.admin;
-  int? get overall => widget.overall;
   String money(int value) => 'Rs ${(value / 100).toStringAsFixed(2)}';
 
   @override
@@ -44,6 +43,11 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
                 if (settlements.hasError) return const Text('Settlements unavailable');
                 if (!settlements.hasData) return const CircularProgressIndicator();
                 return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true),
+                  builder: (context, withdrawals) {
+                    if (withdrawals.hasError) return const Text('Withdrawals unavailable');
+                    if (!withdrawals.hasData) return const CircularProgressIndicator();
+                    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance.collection('transactions').snapshots(includeMetadataChanges: true),
         builder: (context, snapshot) {
           if (snapshot.hasError) return const Center(child: Text('Unable to load ledger'));
@@ -130,17 +134,30 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               rows.add((at: at.toDate(), label: 'Cash returned to Admin', amount: -amount.round()));
             }
           }
+          for (final doc in withdrawals.data!.docs) {
+            final d = doc.data();
+            final at = d['at'];
+            final amount = d['amount'];
+            if (d['kind'] != 'Withdraw cash' || d['driverSource'] != true || at is! Timestamp || amount is! num || amount <= 0 || at.toDate().isAfter(now)) continue;
+            final row = (at: at.toDate(), label: '${d['reason'] ?? 'Own use'} · Withdrawal', amount: -amount.round());
+            if (!row.at.isBefore(cutoff.toDate())) {
+              rows.add(row);
+            } else if (!row.at.isBefore(start) && row.at.isBefore(end)) {
+              beforeSetup.add(row);
+            }
+          }
           rows.sort((a, b) => b.at.compareTo(a.at));
           final opening = rows.where((row) => row.at.isBefore(start)).fold<int>(initial.round(), (total, row) => total + row.amount);
           final balance = rows.fold<int>(initial.round(), (total, row) => total + row.amount);
           final todayRows = [...rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)), ...beforeSetup]..sort((a, b) => b.at.compareTo(a.at));
           final spent = todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total - row.amount);
           final received = todayRows.where((row) => row.amount > 0 && row.label != 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount);
-          final offline = config.data!.metadata.isFromCache || transfers.data!.metadata.isFromCache || settlements.data!.metadata.isFromCache || snapshot.data!.metadata.isFromCache;
+          final offline = config.data!.metadata.isFromCache || transfers.data!.metadata.isFromCache || settlements.data!.metadata.isFromCache || snapshot.data!.metadata.isFromCache || withdrawals.data!.metadata.isFromCache;
           final active = widget.category ?? filter;
-          final visible = todayRows.where((row) => active == 'All' || (active == 'Purchases' && row.label.endsWith(' · Purchase')) || (active == 'Expenses' && row.label.endsWith(' · Expense')) || (active == 'Sales' && row.amount > 0 && row.label != 'Cash received from Admin') || (active == 'Transfers' && (row.label == 'Cash received from Admin' || row.label == 'Cash returned to Admin'))).toList();
+          final visible = todayRows.where((row) => active == 'All' || (active == 'Purchases' && row.label.endsWith(' · Purchase')) || (active == 'Expenses' && row.label.endsWith(' · Expense')) || (active == 'Withdrawals' && row.label.endsWith(' · Withdrawal')) || (active == 'Sales' && row.amount > 0 && row.label != 'Cash received from Admin') || (active == 'Transfers' && (row.label == 'Cash received from Admin' || row.label == 'Cash returned to Admin'))).toList();
           final purchase = todayRows.where((row) => row.label.endsWith(' · Purchase')).fold<int>(0, (total, row) => total - row.amount);
           final expense = todayRows.where((row) => row.label.endsWith(' · Expense')).fold<int>(0, (total, row) => total - row.amount);
+          final withdrawn = todayRows.where((row) => row.label.endsWith(' · Withdrawal')).fold<int>(0, (total, row) => total - row.amount);
           final children = <Widget>[
             Card(child: Column(children: [
               Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Driver cash in hand (estimated)'), const SizedBox(height: 8), Text(money(balance), style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: balance < 0 ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary))])),
@@ -164,7 +181,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
                   ListTile(title: const Text('Current estimated cash'), trailing: Text(money(balance))),
                 ],
               ),
-              if (admin && overall != null) ListTile(title: const Text('Admin cash (estimated)'), trailing: Text(money(overall! - balance))),
+              if (admin) const Text('Included in overall business cash'),
               if (admin) OutlinedButton(
                 onPressed: offline ? null : () => correctSetup(context, account, cutoff, initial.round(), rows, beforeSetup),
                 child: const Text('Edit initial setup'),
@@ -181,11 +198,12 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
             )),
             if (offline) const Text('Offline estimate; may be incomplete'),
             if (snapshot.data!.metadata.isFromCache) const Text('Offline data'),
-            if (widget.category == null) Card(child: Column(children: [ListTile(title: const Text('Purchases'), trailing: Text(money(purchase))), ListTile(title: const Text('Expenses'), trailing: Text(money(expense))), ListTile(title: const Text('Total cash spent'), trailing: Text(money(spent))), ListTile(title: const Text('Cash received from Admin'), trailing: Text(money(todayRows.where((row) => row.label == 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount)))), ListTile(title: const Text('Cash returned to Admin'), trailing: Text(money(-todayRows.where((row) => row.label == 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount))))])),
+            if (widget.category == null) Card(child: Column(children: [ListTile(title: const Text('Purchases'), trailing: Text(money(purchase))), ListTile(title: const Text('Expenses'), trailing: Text(money(expense))), ListTile(title: const Text('Withdrawals by Admin'), trailing: Text(money(withdrawn))), ListTile(title: const Text('Total cash spent'), trailing: Text(money(spent))), ListTile(title: const Text('Cash received from Admin'), trailing: Text(money(todayRows.where((row) => row.label == 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount)))), ListTile(title: const Text('Cash returned to Admin'), trailing: Text(money(-todayRows.where((row) => row.label == 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount))))])),
             if (widget.category == null) Card(child: ListTile(title: const Text('Sales and credit collected'), trailing: Text(money(received)))),
             if (widget.category == 'Expenses') Card(child: ListTile(title: const Text('Today’s driver-paid expenses'), trailing: Text(money(expense)))),
+            if (widget.category == 'Withdrawals') Card(child: ListTile(title: const Text('Today’s driver withdrawals'), trailing: Text(money(withdrawn)))),
             if (widget.category == 'Purchases') Card(child: ListTile(title: const Text('Today’s driver-paid purchases'), trailing: Text(money(purchase)))),
-            if (widget.category == null) Wrap(spacing: 8, children: [for (final name in ['All', 'Sales', 'Purchases', 'Expenses', 'Transfers']) ChoiceChip(label: Text(name), selected: filter == name, onSelected: (_) => setState(() => filter = name))]),
+            if (widget.category == null) Wrap(spacing: 8, children: [for (final name in ['All', 'Sales', 'Purchases', 'Expenses', 'Withdrawals', 'Transfers']) ChoiceChip(label: Text(name), selected: filter == name, onSelected: (_) => setState(() => filter = name))]),
             if (visible.isEmpty) ListTile(title: Text(widget.category == 'Expenses' ? 'No driver-paid expenses found today' : 'No matching entries today')),
             for (final row in visible) Card(child: ListTile(
               title: Text(row.label),
@@ -196,6 +214,8 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           return admin ? Column(children: children) : ListView(padding: const EdgeInsets.all(12), children: children);
         },
       );
+                  },
+                );
               },
             );
           },
