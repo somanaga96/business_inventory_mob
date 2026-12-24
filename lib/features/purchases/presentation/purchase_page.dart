@@ -19,7 +19,7 @@ class PurchasePage extends StatefulWidget {
     int? driverPaidPaise,
   })
   submit;
-  final Future<void> Function(String, double, String, String, String, DateTime) recordExpense;
+  final Future<void> Function(String, double, String, String, String, DateTime, {bool driverPaid}) recordExpense;
   @override
   State<PurchasePage> createState() => _PurchasePageState();
 }
@@ -104,7 +104,7 @@ class _PurchasePageState extends State<PurchasePage> {
       }
       setState(() => saving = true);
       try {
-        await widget.recordExpense(expenseDescription.text.trim(), expenseAmount, party.text.trim(), city.text.trim(), note.text.trim(), date);
+        await widget.recordExpense(expenseDescription.text.trim(), expenseAmount, party.text.trim(), city.text.trim(), note.text.trim(), date, driverPaid: payer == 'Driver');
         if (mounted) {
           setState(() {
             expenseDescription.clear();
@@ -240,6 +240,12 @@ class _PurchasePageState extends State<PurchasePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (type == 'Expense') DropdownButtonFormField<String>(
+                  initialValue: payer == 'Driver' ? 'Driver' : 'Admin',
+                  decoration: const InputDecoration(labelText: 'Who paid the expense?'),
+                  items: ['Admin', 'Driver'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                  onChanged: saving ? null : (v) => setState(() => payer = v ?? 'Admin'),
+                ),
                 DropdownButtonFormField<String>(
                   initialValue: type,
                   decoration: InputDecoration(
