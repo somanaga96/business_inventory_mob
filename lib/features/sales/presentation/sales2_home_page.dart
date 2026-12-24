@@ -160,7 +160,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
       ),
       Column(children: [
         Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Wrap(spacing: 8, children: [
-          for (final section in ['Orders', 'Purchases', 'Expenses'])
+          for (final section in ['Orders', 'Purchases', 'Expenses', 'Withdrawals'])
             ChoiceChip(label: Text(section), selected: historySection == section, onSelected: (_) => setState(() => historySection = section)),
         ])),
         Expanded(child: historySection == 'Orders'
