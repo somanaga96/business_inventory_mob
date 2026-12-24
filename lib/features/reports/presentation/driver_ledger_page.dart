@@ -8,9 +8,6 @@ class DriverLedgerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final end = DateTime(now.year, now.month, now.day + 1);
     final account = FirebaseFirestore.instance.collection('cashBook').doc('driver');
     final content = StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: account.snapshots(includeMetadataChanges: true),
@@ -41,6 +38,9 @@ class DriverLedgerPage extends StatelessWidget {
         builder: (context, snapshot) {
           if (snapshot.hasError) return const Center(child: Text('Unable to load ledger'));
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final now = DateTime.now();
+          final start = DateTime(now.year, now.month, now.day);
+          final end = DateTime(now.year, now.month, now.day + 1);
           final rows = <({DateTime at, String label, int amount})>[];
           for (final doc in snapshot.data!.docs) {
             final d = doc.data();
