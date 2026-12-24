@@ -146,7 +146,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Driver cash in hand (estimated)'), const SizedBox(height: 8), Text(money(balance), style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: balance < 0 ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary))])),
               ListTile(
                 title: const Text('Initial cash allocation'),
-                subtitle: Text(MaterialLocalizations.of(context).formatCompactDate(cutoff.toDate()) + ' · ' + TimeOfDay.fromDateTime(cutoff.toDate()).format(context)),
+                subtitle: Text('${MaterialLocalizations.of(context).formatCompactDate(cutoff.toDate())} · ${TimeOfDay.fromDateTime(cutoff.toDate()).format(context)}'),
                 trailing: Text(money(initial.round())),
               ),
               ListTile(
