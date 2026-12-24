@@ -6,11 +6,13 @@ class DebtPage extends StatefulWidget {
     required this.controller,
     this.readOnly = false,
     this.showHistory = false,
+    this.driverCollected = false,
   });
 
   final InventoryController controller;
   final bool readOnly;
   final bool showHistory;
+  final bool driverCollected;
 
   @override
   State<DebtPage> createState() => _DebtPageState();
@@ -84,6 +86,7 @@ class _DebtPageState extends State<DebtPage> {
     amount.dispose();
     if (confirmed != true || paid <= 0 || paid > remaining + .005) return;
     await widget.controller.recordDebtPayment(
+      driverCollected: widget.driverCollected,
       amount: paid,
       items: docs.map((doc) {
         final data = doc.data();
