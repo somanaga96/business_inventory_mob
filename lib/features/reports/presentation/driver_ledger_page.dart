@@ -183,7 +183,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
                 const SizedBox(height: 12),
                 Row(children: [Expanded(child: headline('Paid sales', money(totalSales - due), Colors.green)), Expanded(child: headline('Pending credit', money(due), Colors.deepOrange))]),
                 const SizedBox(height: 12),
-                headline('Total deductions today', money(spent), Theme.of(context).colorScheme.error),
+                headline('Total deductions today', money(-currentRows.where((row) => row.amount < 0).fold<int>(0, (total, row) => total + row.amount)), Theme.of(context).colorScheme.error),
                 const SizedBox(height: 12),
                 DecoratedBox(decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)), child: Padding(padding: const EdgeInsets.all(12), child: headline('Driver cash in hand (estimated)', money(balance), Theme.of(context).colorScheme.onPrimaryContainer))),
                 if (offline) const Text('Offline estimate; may be incomplete'),
@@ -197,9 +197,10 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               line('Driver-paid expenses', sum(' · Expense')),
               line('Withdrawals by Admin', sum(' · Withdrawal')),
               line('Cash returned to Admin', sum('Cash returned to Admin')),
+              line('Total deductions', currentRows.where((row) => row.amount < 0).fold<int>(0, (total, row) => total + row.amount)),
               const Divider(),
               line('Current estimated cash', balance),
-              if (beforeSetup.isNotEmpty) const Text('Entries before initial setup are history only; calculation excludes them.'),
+              if (beforeSetup.isNotEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Entries before initial setup are history only; calculation excludes them.')),
               ExpansionTile(title: const Text('Today’s deduction details'), children: [
                 for (final row in todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin'))
                   ListTile(dense: true, title: Text(row.label), subtitle: Text(TimeOfDay.fromDateTime(row.at).format(context)), trailing: Text(money(row.amount), style: TextStyle(color: Theme.of(context).colorScheme.error))),
