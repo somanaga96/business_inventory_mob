@@ -1,3 +1,4 @@
+import '../../reports/presentation/driver_ledger_page.dart';
 import '../../reports/presentation/cash_settlement_page.dart';
 import '../../../app_exports.dart';
 import '../../bills/presentation/bills_page.dart';
@@ -173,6 +174,10 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
               title: Text(entry.value),
               onTap: () { setState(() => tab = entry.key); Navigator.pop(context); },
             ),
+          ListTile(leading: const Icon(Icons.account_balance_wallet_outlined), title: const Text('Daily Business Ledger'), onTap: () {
+            Navigator.pop(context);
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DriverLedgerPage()));
+          }),
           ListTile(leading: const Icon(Icons.swap_horiz), title: const Text('Cash Settlement'), onTap: () {
             Navigator.pop(context);
             Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CashSettlementPage(admin: false)));
