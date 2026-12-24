@@ -1150,6 +1150,7 @@ class _InventoryHomeState extends State<InventoryHome> {
     String note,
     DateTime date, {
     int? supplierPaidPaise,
+    int? driverPaidPaise,
   }) async {
     if (quantity <= 0) return;
     await controller.recordTransaction(
@@ -1162,6 +1163,7 @@ class _InventoryHomeState extends State<InventoryHome> {
       note: note,
       date: date,
       supplierPaidPaise: supplierPaidPaise,
+    driverPaidPaise: driverPaidPaise,
     );
   }
 
