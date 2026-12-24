@@ -397,10 +397,14 @@ class FirebaseInventoryDataSource {
     required String note,
     required DateTime date,
     int? supplierPaidPaise,
+    int? driverPaidPaise,
   }) async {
     final totalPaise = (quantity * unitPrice * 100).round();
     if (supplierPaidPaise != null && (type != 'Purchase' || supplierPaidPaise < 0 || supplierPaidPaise > totalPaise || party.trim().isEmpty || city.trim().isEmpty)) {
       throw StateError('Invalid supplier payment or supplier details.');
+    }
+    if (driverPaidPaise != null && (type != 'Purchase' || driverPaidPaise < 0 || driverPaidPaise > (supplierPaidPaise ?? totalPaise))) {
+      throw StateError('Invalid driver payment allocation.');
     }
     final stockIn = type == 'Purchase' || type == 'Return';
     final change = stockIn ? quantity : -quantity;
@@ -438,6 +442,7 @@ class FirebaseInventoryDataSource {
       if (type == 'Purchase') 'buyPrice': unitPrice,
       if (type == 'Purchase') 'purchaseAmountPaise': totalPaise,
       'supplierInitialPaidPaise': ?supplierPaidPaise,
+      if (isPurchase) 'driverPaidPaise': driverPaidPaise ?? 0,
       'mrp': nextCost,
       'party': party,
       'city': city,
