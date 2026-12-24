@@ -92,12 +92,27 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               }
               continue;
             }
-            if (at.isBefore(cutoff.toDate()) || at.isAfter(now)) continue;
+            if (at.isAfter(now)) continue;
             final paid = d['type'] == 'Expense' && d['expensePaidByDriver'] == true
                 ? (((d['quantity'] as num?) ?? 1) * ((d['unitPrice'] as num?) ?? 0) * 100).round()
                 : (d['driverPaidPaise'] as num?)?.round() ?? 0;
             if (paid <= 0 || !['Purchase', 'Expense'].contains(d['type'])) continue;
-            rows.add((at: at, label: '${d['productName'] ?? d['type']} · ${d['type']}', amount: -paid));
+            // Older purchase forms stored the time the form opened, or midnight.
+            // Use creation time for same-day entries saved after account setup.
+            final created = d['createdAt'];
+            final createdTime = created is Timestamp ? created.toDate() : null;
+            final sameDay = createdTime != null &&
+                createdTime.year == at.year && createdTime.month == at.month &&
+                createdTime.day == at.day;
+            final effective = at.isBefore(cutoff.toDate()) && sameDay &&
+                createdTime != null && !createdTime.isBefore(cutoff.toDate())
+                ? createdTime : at;
+            final entry = (at: effective, label: '${d['productName'] ?? d['type']} · ${d['type']}', amount: -paid);
+            if (!effective.isBefore(cutoff.toDate()) && !effective.isAfter(now)) {
+              rows.add(entry);
+            } else if (!at.isBefore(start) && at.isBefore(end)) {
+              beforeSetup.add(entry);
+            }
           }
           for (final doc in transfers.data!.docs) {
             final d = doc.data();
@@ -133,7 +148,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               if (admin && overall != null) ListTile(title: const Text('Admin cash (estimated)'), trailing: Text(money(overall! - balance))),
               if (admin) OutlinedButton(onPressed: offline ? null : () => transfer(context, account), child: const Text('Give cash to driver')),
             ])),
-            if (beforeSetup.isNotEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Sales before initial setup are shown for history only; they are not added again to cash in hand.')),
+            if (beforeSetup.isNotEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Entries before initial setup are shown for history only; they are not counted again in cash in hand.')),
             if (offline) const Text('Offline estimate; may be incomplete'),
             if (snapshot.data!.metadata.isFromCache) const Text('Offline data'),
             if (widget.category == null) Card(child: Column(children: [ListTile(title: const Text('Purchases'), trailing: Text(money(purchase))), ListTile(title: const Text('Expenses'), trailing: Text(money(expense))), ListTile(title: const Text('Total cash spent'), trailing: Text(money(spent))), ListTile(title: const Text('Cash received from Admin'), trailing: Text(money(todayRows.where((row) => row.label == 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount)))), ListTile(title: const Text('Cash returned to Admin'), trailing: Text(money(-todayRows.where((row) => row.label == 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount))))])),
