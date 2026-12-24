@@ -1,11 +1,12 @@
 import '../../../app_exports.dart';
 
 class DriverLedgerPage extends StatefulWidget {
-  const DriverLedgerPage({super.key, this.admin = false, this.overall, this.embedded = false, this.category});
+  const DriverLedgerPage({super.key, this.admin = false, this.overall, this.embedded = false, this.category, this.summaryOnly = false});
   final bool admin;
   final int? overall;
   final bool embedded;
   final String? category;
+  final bool summaryOnly;
   @override
   State<DriverLedgerPage> createState() => _DriverLedgerPageState();
 }
@@ -158,6 +159,30 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           final purchase = todayRows.where((row) => row.label.endsWith(' · Purchase')).fold<int>(0, (total, row) => total - row.amount);
           final expense = todayRows.where((row) => row.label.endsWith(' · Expense')).fold<int>(0, (total, row) => total - row.amount);
           final withdrawn = todayRows.where((row) => row.label.endsWith(' · Withdrawal')).fold<int>(0, (total, row) => total - row.amount);
+          if (widget.summaryOnly) {
+            final currentRows = rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)).toList();
+            int sum(String suffix) => currentRows.where((row) => row.label.endsWith(suffix)).fold<int>(0, (total, row) => total + row.amount);
+            Widget line(String label, int value) => ListTile(dense: true, title: Text(label), trailing: Text(money(value), style: TextStyle(color: value < 0 ? Theme.of(context).colorScheme.error : null, fontWeight: FontWeight.bold)));
+            return Card(child: Column(children: [
+              const ListTile(title: Text('Driver cash calculation')),
+              line(cutoff.toDate().isAfter(start) ? 'Balance at setup' : 'Opening cash', opening),
+              line('Sales collected', sum(' · Sales receipt')),
+              line('Credit collected', sum(' · Credit collection')),
+              line('Cash received from Admin', sum('Cash received from Admin')),
+              line('Driver-paid purchases', sum(' · Purchase')),
+              line('Driver-paid expenses', sum(' · Expense')),
+              line('Withdrawals by Admin', sum(' · Withdrawal')),
+              line('Cash returned to Admin', sum('Cash returned to Admin')),
+              const Divider(),
+              line('Driver cash in hand (estimated)', balance),
+              if (offline) const Text('Offline estimate; may be incomplete'),
+              if (beforeSetup.isNotEmpty) const Text('Entries before initial setup are history only.'),
+              ExpansionTile(title: const Text('Today’s deduction details'), children: [
+                for (final row in todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin'))
+                  ListTile(dense: true, title: Text(row.label), subtitle: Text(TimeOfDay.fromDateTime(row.at).format(context)), trailing: Text(money(row.amount), style: TextStyle(color: Theme.of(context).colorScheme.error))),
+              ]),
+            ]));
+          }
           final children = <Widget>[
             Card(child: Column(children: [
               Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Driver cash in hand (estimated)'), const SizedBox(height: 8), Text(money(balance), style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: balance < 0 ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary))])),
