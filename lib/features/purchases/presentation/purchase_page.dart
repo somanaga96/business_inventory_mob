@@ -56,6 +56,11 @@ class _PurchasePageState extends State<PurchasePage> {
   DateTime date = DateTime.now();
   bool saving = false;
 
+  DateTime _transactionTime() {
+    final now = DateTime.now();
+    return DateTime(date.year, date.month, date.day, now.hour, now.minute, now.second, now.millisecond, now.microsecond);
+  }
+
   int _purchasePriority(Product product) {
     final name = product.name.trim().toLowerCase();
     if (name == 'egg') return 0;
@@ -104,7 +109,7 @@ class _PurchasePageState extends State<PurchasePage> {
       }
       setState(() => saving = true);
       try {
-        await widget.recordExpense(expenseDescription.text.trim(), expenseAmount, party.text.trim(), city.text.trim(), note.text.trim(), date, driverPaid: payer == 'Driver');
+        await widget.recordExpense(expenseDescription.text.trim(), expenseAmount, party.text.trim(), city.text.trim(), note.text.trim(), _transactionTime(), driverPaid: payer == 'Driver');
         if (mounted) {
           setState(() {
             expenseDescription.clear();
@@ -188,7 +193,7 @@ class _PurchasePageState extends State<PurchasePage> {
         party.text.trim(),
         city.text.trim(),
         note.text.trim(),
-        date,
+        _transactionTime(),
         supplierPaidPaise: supplierPaidPaise,
         driverPaidPaise: driverPaidPaise,
       );
