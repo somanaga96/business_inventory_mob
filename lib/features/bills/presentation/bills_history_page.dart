@@ -1,5 +1,4 @@
 import '../../reports/presentation/driver_ledger_page.dart';
-import '../../reports/presentation/cash_flow_page.dart';
 import '../../../app_exports.dart';
 import 'daily_collection_summary.dart';
 
@@ -1148,12 +1147,9 @@ class _BillsHistoryState extends State<BillsHistory> {
               ),
             ],
           ),
-          if (widget.showDailySummary && !widget.todayOnly) DailyCollectionSummary(controller: widget.controller, date: selectedDate, compact: widget.todayOnly, showOverall: !widget.readOnly),
-          if (widget.showDailySummary)
-            if (widget.todayOnly)
-              const DriverLedgerPage(embedded: true, summaryOnly: true)
-            else
-              _OrderDeductions(controller: widget.controller, date: selectedDate),
+          if (widget.showDailySummary && !widget.todayOnly) DailyCollectionSummary(controller: widget.controller, date: selectedDate, compact: widget.todayOnly, showOverall: !widget.readOnly, includeDeductions: true),
+          if (widget.showDailySummary && widget.todayOnly)
+            const DriverLedgerPage(embedded: true, summaryOnly: true),
           const SizedBox(height: 10),
           if (!widget.readOnly) Row(
             children: [
@@ -1327,58 +1323,4 @@ class _OrderActionButton extends StatelessWidget {
       visualDensity: VisualDensity.compact,
     ),
   );
-}
-
-
-class _OrderDeductions extends StatelessWidget {
-  const _OrderDeductions({required this.controller, required this.date});
-  final InventoryController controller;
-  final DateTime date;
-
-  @override
-  Widget build(BuildContext context) {
-    final start = DateTime(date.year, date.month, date.day);
-    final end = DateTime(date.year, date.month, date.day + 1);
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: controller.transactions,
-      builder: (context, transactions) {
-        if (transactions.hasError) return const Text('Unable to load deductions');
-        if (!transactions.hasData) return const LinearProgressIndicator();
-        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true),
-          builder: (context, manual) {
-            if (manual.hasError) return const Text('Unable to load withdrawals');
-            if (!manual.hasData) return const LinearProgressIndicator();
-            final now = DateTime.now();
-            final result = calculateCashBalance(start: start, now: now.isBefore(end) ? now : end.subtract(const Duration(microseconds: 1)), opening: 0, transactionDocs: transactions.data!.docs, manualDocs: manual.data!.docs);
-            final entries = result.entries;
-            int sum(String kind) => entries.where((e) => e.kind == kind).fold<int>(0, (total, e) => total + e.amount);
-            final collected = sum('Sales receipts') + sum('Credit collections');
-            final purchases = sum('Purchases') + sum('Supplier repayments');
-            final expenses = sum('Expenses');
-            final withdrawals = sum('Withdraw cash');
-            final deductions = purchases + expenses + withdrawals;
-            String money(int value) => 'Rs ${(value / 100).toStringAsFixed(2)}';
-            Widget line(String label, int value) => ListTile(dense: true, title: Text(label), trailing: Text(money(value), style: TextStyle(fontWeight: FontWeight.bold, color: value < 0 ? Theme.of(context).colorScheme.error : null)));
-            return Card(child: Column(children: [
-              const ListTile(title: Text('Cash collections and deductions')),
-              line('Total collected on date', collected),
-              line('Purchase payments (including supplier repayments)', purchases),
-              line('Business expenses', expenses),
-              line('Own withdrawals', withdrawals),
-              line('Total deductions', deductions),
-              const Divider(),
-              line('Net collection on date', collected + deductions),
-              if (result.incomplete || transactions.data!.metadata.isFromCache || manual.data!.metadata.isFromCache)
-                const Text('Estimate: offline or incomplete payment data.'),
-              ExpansionTile(title: const Text('Deduction details'), children: [
-                for (final e in entries.reversed.where((e) => e.amount < 0))
-                  ListTile(dense: true, title: Text(e.label), subtitle: Text(e.kind), trailing: Text(money(e.amount), style: TextStyle(color: Theme.of(context).colorScheme.error))),
-              ]),
-            ]));
-          },
-        );
-      },
-    );
-  }
 }
