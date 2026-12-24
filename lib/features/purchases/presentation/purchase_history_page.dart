@@ -33,8 +33,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     super.dispose();
   }
 
-  List<String> get tabLabels => [_text('Purchase', 'கொள்முதல்'), _text('Stock loss', 'இருப்பு இழப்பு')];
-  String get reportName => ['Purchase', 'Stock loss'][tab];
+  List<String> get tabLabels => [_text('Purchase', 'கொள்முதல்'), _text('Stock loss', 'இருப்பு இழப்பு'), _text('Expense', 'செலவு')];
+  String get reportName => ['Purchase', 'Stock loss', 'Expense'][tab];
   String? expandedId;
   bool get _isTamil => widget.language == ProductNameLanguage.tamil;
   String _text(String english, String tamil) => _isTamil ? tamil : english;
@@ -112,7 +112,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   bool _isStolen(Map<String, dynamic> d) => '${d['type'] ?? ''}'.toLowerCase() == 'stolen';
   bool _isSale(Map<String, dynamic> d) => '${d['type'] ?? ''}'.toLowerCase() == 'sale';
   bool _isLoss(Map<String, dynamic> d) => _isDamage(d) || _isStolen(d);
-  bool _matchesTab(Map<String, dynamic> d) => tab == 0 ? _isPurchase(d) : _isLoss(d);
+  bool _matchesTab(Map<String, dynamic> d) => tab == 0 ? _isPurchase(d) : tab == 1 ? _isLoss(d) : _isExpense(d);
 
   String _movementLabel(Map<String, dynamic> d) => _isExpense(d)
       ? _text('Expense', 'செலவு')
@@ -151,6 +151,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   ) async {
     final data = doc.data();
     final expense = _isExpense(data);
+    bool driverPaid = data['expensePaidByDriver'] == true;
     final purchase = _isPurchase(data);
     bool byTotal = purchase;
     final laterPaid = _paidPaise(data) - _initialPaise(data);
@@ -219,6 +220,15 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                     ),
                     decoration: InputDecoration(labelText: expense ? 'Amount (Rs)' : 'Buy price'),
                   ),
+                if (expense) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<bool>(
+                    initialValue: driverPaid,
+                    decoration: const InputDecoration(labelText: 'Who paid?', border: OutlineInputBorder()),
+                    items: const [DropdownMenuItem(value: false, child: Text('Admin')), DropdownMenuItem(value: true, child: Text('Driver'))],
+                    onChanged: (value) => setDialogState(() => driverPaid = value ?? false),
+                  ),
+                ],
                 if (purchase) ...[
                   const Divider(),
                   const Text('Payment details', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -324,6 +334,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               if (_total(current.data()!) != _total(data)) throw StateError('Expense changed. Reload and try again.');
               tx.update(doc.reference, {
                 'productName': description.text.trim(),
+                'expensePaidByDriver': driverPaid,
                 'quantity': 1,
                 'change': 0,
                 'unitPrice': newPrice,
@@ -685,7 +696,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         const SizedBox(width: 8),
         Expanded(flex: 5, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(_productName(data), style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text('$qty × ${price.toStringAsFixed(2)}', style: Theme.of(context).textTheme.bodySmall),
+          if (_isExpense(data)) Text(data['expensePaidByDriver'] == true ? 'Paid by Driver' : 'Paid by Admin', style: Theme.of(context).textTheme.bodySmall) else Text('$qty × ${price.toStringAsFixed(2)}', style: Theme.of(context).textTheme.bodySmall),
           if (purchase) Text(_statuses[_status(data)], style: TextStyle(color: pending ? scheme.error : color, fontSize: 11)),
         ])),
         const SizedBox(width: 6),
@@ -713,7 +724,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         ListTile(dense: true, title: Text(_text('Later payments', 'பின்னர் செலுத்தியது')), trailing: Text(_money(_paidPaise(data) - _initialPaise(data)))),
         if (data['supplierPayments'] is List) for (final payment in (data['supplierPayments'] as List).whereType<Map>()) ListTile(dense: true, title: Text(payment['date'] is Timestamp ? _date((payment['date'] as Timestamp).toDate()) : 'Unknown date'), trailing: Text(_money((payment['paise'] as num?)?.round() ?? 0))),
       ]),
-      if (open) Wrap(alignment: WrapAlignment.end, children: [
+      if (open || _isExpense(data)) Wrap(alignment: WrapAlignment.end, children: [
         TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
         TextButton.icon(style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: () { setState(() => expandedId = null); _deleteMovement(doc); }, icon: const Icon(Icons.delete_outline), label: Text(_text('Delete', 'நீக்கு'))),
       ]),
@@ -818,7 +829,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
           if (tab == 0) Wrap(spacing: 6, children: [for (var i = 0; i < _statuses.length; i++) ChoiceChip(label: Text(_statuses[i]), selected: paymentFilter == i, onSelected: (_) => setState(() { paymentFilter = i; expandedId = null; }))]),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text(tab == 0 ? _text('Total purchases', 'மொத்த கொள்முதல்') : _text('Total loss', 'மொத்த இழப்பு'))),
+              Expanded(child: Text(tab == 0 ? _text('Total purchases', 'மொத்த கொள்முதல்') : tab == 1 ? _text('Total loss', 'மொத்த இழப்பு') : _text('Total expenses', 'மொத்த செலவு'))),
               Text('${docs.length} ${_text('records', 'பதிவுகள்')}'),
               if (tab == 0) Tooltip(message: _text('Current purchase balances, not cash paid during selected dates.', 'தற்போதைய கொள்முதல் நிலுவை'), child: const Icon(Icons.info_outline, size: 18)),
             ]),
