@@ -1,3 +1,4 @@
+import '../../bills/presentation/daily_collection_summary.dart';
 import '../../../app_exports.dart';
 
 class DriverLedgerPage extends StatefulWidget {
@@ -163,8 +164,31 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
             final currentRows = rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)).toList();
             int sum(String suffix) => currentRows.where((row) => row.label.endsWith(suffix)).fold<int>(0, (total, row) => total + row.amount);
             Widget line(String label, int value) => ListTile(dense: true, title: Text(label), trailing: Text(money(value), style: TextStyle(color: value < 0 ? Theme.of(context).colorScheme.error : null, fontWeight: FontWeight.bold)));
-            return Card(child: Column(children: [
-              const ListTile(title: Text('Driver cash calculation')),
+            final sales = snapshot.data!.docs.where((doc) {
+              final d = doc.data();
+              final stamp = d['transactionDate'] ?? d['createdAt'];
+              return d['type'] == 'Sale' && stamp is Timestamp && !stamp.toDate().isBefore(start) && stamp.toDate().isBefore(end);
+            }).toList();
+            final totalSales = sales.fold<int>(0, (total, doc) => total + (saleValue(doc.data()) * 100).round());
+            final due = sales.fold<int>(0, (total, doc) => total + (saleDue(doc.data()) * 100).round());
+            final orders = sales.map((doc) => doc.data()['note'] ?? doc.id).toSet().length;
+            Widget headline(String label, String value, [Color? color]) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: Theme.of(context).textTheme.bodySmall),
+              Text(value, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: color)),
+            ]);
+            return Card(child: ExpansionTile(
+              title: const Text("Today's summary"),
+              subtitle: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [Expanded(child: headline('Total sales', money(totalSales))), Expanded(child: headline('Orders', '$orders'))]),
+                const SizedBox(height: 12),
+                Row(children: [Expanded(child: headline('Paid sales', money(totalSales - due), Colors.green)), Expanded(child: headline('Pending credit', money(due), Colors.deepOrange))]),
+                const SizedBox(height: 12),
+                headline('Total deductions today', money(spent), Theme.of(context).colorScheme.error),
+                const SizedBox(height: 12),
+                DecoratedBox(decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)), child: Padding(padding: const EdgeInsets.all(12), child: headline('Driver cash in hand (estimated)', money(balance), Theme.of(context).colorScheme.onPrimaryContainer))),
+                if (offline) const Text('Offline estimate; may be incomplete'),
+              ])),
+              children: [
               line(cutoff.toDate().isAfter(start) ? 'Balance at setup' : 'Opening cash', opening),
               line('Sales collected', sum(' · Sales receipt')),
               line('Credit collected', sum(' · Credit collection')),
@@ -174,9 +198,8 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               line('Withdrawals by Admin', sum(' · Withdrawal')),
               line('Cash returned to Admin', sum('Cash returned to Admin')),
               const Divider(),
-              line('Driver cash in hand (estimated)', balance),
-              if (offline) const Text('Offline estimate; may be incomplete'),
-              if (beforeSetup.isNotEmpty) const Text('Entries before initial setup are history only.'),
+              line('Current estimated cash', balance),
+              if (beforeSetup.isNotEmpty) const Text('Entries before initial setup are history only; calculation excludes them.'),
               ExpansionTile(title: const Text('Today’s deduction details'), children: [
                 for (final row in todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin'))
                   ListTile(dense: true, title: Text(row.label), subtitle: Text(TimeOfDay.fromDateTime(row.at).format(context)), trailing: Text(money(row.amount), style: TextStyle(color: Theme.of(context).colorScheme.error))),
