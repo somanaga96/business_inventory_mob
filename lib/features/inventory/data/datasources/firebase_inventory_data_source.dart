@@ -489,6 +489,7 @@ class FirebaseInventoryDataSource {
     required DateTime date,
     bool isCredit = false,
     double creditPaidAmount = 0,
+    bool driverCollected = false,
   }) async {
     // Batches are persisted locally by Firestore, unlike transactions which
     // need a live server round trip. This lets both roles create bills offline
@@ -532,6 +533,7 @@ class FirebaseInventoryDataSource {
           'debtStatus': paidOnLine >= lineTotal - .005 ? 'paid' : 'open',
           'creditPaidAmount': paidOnLine,
           'initialPaidAmount': paidOnLine,
+          'driverCollected': driverCollected,
           'inventoryAfter': after,
           'transactionDate': Timestamp.fromDate(date),
           'createdAt': FieldValue.serverTimestamp(),
@@ -551,12 +553,13 @@ class FirebaseInventoryDataSource {
   Future<void> recordDebtPayment({
     required List<({String id, double total, double paid})> items,
     required double amount,
+    bool driverCollected = false,
   }) async {
     if (!amount.isFinite || amount <= 0) throw StateError('Invalid payment');
-    await _applyDebtPayment(items.map((i) => i.id).toList(), amount);
+    await _applyDebtPayment(items.map((i) => i.id).toList(), amount, driverCollected: driverCollected);
   }
 
-  Future<void> _applyDebtPayment(List<String> ids, double? amount) async {
+  Future<void> _applyDebtPayment(List<String> ids, double? amount, {bool driverCollected = false}) async {
     if (ids.isEmpty) return;
     final now = Timestamp.now();
     await _firestore.runTransaction((tx) async {
@@ -578,7 +581,7 @@ class FirebaseInventoryDataSource {
           'creditPaidAmount': next,
           'debtStatus': next >= total - .005 ? 'paid' : 'open',
           if (next >= total - .005) 'paidAt': FieldValue.serverTimestamp(),
-          'creditPayments': FieldValue.arrayUnion([{'amount': applied, 'date': now}]),
+          'creditPayments': FieldValue.arrayUnion([{'amount': applied, 'date': now, 'driverCollected': driverCollected}]),
         });
         remaining -= applied;
       }
