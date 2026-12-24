@@ -144,11 +144,37 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           final children = <Widget>[
             Card(child: Column(children: [
               Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Driver cash in hand (estimated)'), const SizedBox(height: 8), Text(money(balance), style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: balance < 0 ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary))])),
-              ListTile(title: const Text('Opening cash'), trailing: Text(cutoff.toDate().isAfter(start) ? 'Setup today' : money(opening))),
+              ListTile(
+                title: const Text('Initial cash allocation'),
+                subtitle: Text(MaterialLocalizations.of(context).formatCompactDate(cutoff.toDate()) + ' · ' + TimeOfDay.fromDateTime(cutoff.toDate()).format(context)),
+                trailing: Text(money(initial.round())),
+              ),
+              ListTile(
+                title: Text(cutoff.toDate().isAfter(start) ? 'Balance at setup' : 'Opening cash today'),
+                trailing: Text(money(opening)),
+              ),
+              ExpansionTile(
+                title: const Text('Cash balance calculation'),
+                subtitle: Text(money(balance)),
+                children: [
+                  ListTile(title: const Text('Initial allocation'), trailing: Text(money(initial.round()))),
+                  ListTile(title: const Text('Receipts since setup'), trailing: Text(money(rows.where((row) => row.amount > 0).fold<int>(0, (total, row) => total + row.amount)))),
+                  ListTile(title: const Text('Payments since setup'), trailing: Text(money(rows.where((row) => row.amount < 0).fold<int>(0, (total, row) => total + row.amount)))),
+                  const Divider(),
+                  ListTile(title: const Text('Current estimated cash'), trailing: Text(money(balance))),
+                ],
+              ),
               if (admin && overall != null) ListTile(title: const Text('Admin cash (estimated)'), trailing: Text(money(overall! - balance))),
               if (admin) OutlinedButton(onPressed: offline ? null : () => transfer(context, account), child: const Text('Give cash to driver')),
             ])),
-            if (beforeSetup.isNotEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Entries before initial setup are shown for history only; they are not counted again in cash in hand.')),
+            if (beforeSetup.isNotEmpty) Card(child: ExpansionTile(
+              title: const Text('Before initial setup (history only)'),
+              subtitle: Text('${beforeSetup.length} entries · not added to balance'),
+              children: [
+                for (final row in beforeSetup)
+                  ListTile(title: Text(row.label), trailing: Text(money(row.amount))),
+              ],
+            )),
             if (offline) const Text('Offline estimate; may be incomplete'),
             if (snapshot.data!.metadata.isFromCache) const Text('Offline data'),
             if (widget.category == null) Card(child: Column(children: [ListTile(title: const Text('Purchases'), trailing: Text(money(purchase))), ListTile(title: const Text('Expenses'), trailing: Text(money(expense))), ListTile(title: const Text('Total cash spent'), trailing: Text(money(spent))), ListTile(title: const Text('Cash received from Admin'), trailing: Text(money(todayRows.where((row) => row.label == 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount)))), ListTile(title: const Text('Cash returned to Admin'), trailing: Text(money(-todayRows.where((row) => row.label == 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount))))])),
@@ -159,7 +185,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
             if (visible.isEmpty) ListTile(title: Text(widget.category == 'Expenses' ? 'No driver-paid expenses found today' : 'No matching entries today')),
             for (final row in visible) Card(child: ListTile(
               title: Text(row.label),
-              subtitle: Text(' ${row.amount < 0 ? 'Recorded by Admin' : 'Collected by Driver'} · ${TimeOfDay.fromDateTime(row.at).format(context)}'),
+              subtitle: Text('${row.amount < 0 ? 'Recorded by Admin' : 'Collected by Driver'} · ${TimeOfDay.fromDateTime(row.at).format(context)}${beforeSetup.contains(row) ? ' · Before setup' : ''}'),
               trailing: Text(money(row.amount)),
             )),
           ];
