@@ -1,4 +1,5 @@
 import '../../../app_exports.dart';
+import '../../reports/presentation/cash_flow_page.dart';
 
 double saleValue(Map<String, dynamic> d) =>
     ((d['quantity'] as num?)?.toDouble() ?? 0) * ((d['unitPrice'] as num?)?.toDouble() ?? 0);
@@ -9,10 +10,10 @@ double saleDue(Map<String, dynamic> d) {
 }
 
 class DailyCollectionSummary extends StatefulWidget {
-  const DailyCollectionSummary({super.key, required this.controller, this.date, this.compact = false, this.showOverall = false});
+  const DailyCollectionSummary({super.key, required this.controller, this.date, this.compact = false, this.showOverall = false, this.includeDeductions = false});
   final InventoryController controller;
   final DateTime? date;
-  final bool compact, showOverall;
+  final bool compact, showOverall, includeDeductions;
   @override
   State<DailyCollectionSummary> createState() => _DailyCollectionSummaryState();
 }
@@ -85,9 +86,9 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
           if (incomplete) const Text('Some older order payments are estimated from the saved balance.', style: TextStyle(fontSize: 12)),
         ];
         Widget headline(String label, String value, [Color? color]) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: Theme.of(context).textTheme.bodySmall), Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color))]);
-        return Card(child: ExpansionTile(
-          initiallyExpanded: !widget.compact,
-          title: Text(widget.compact ? "Today's summary" : 'Sales & collections'),
+        Widget summary({int? deductions, int? net, List<Widget> extra = const [], String? warning}) => Card(child: ExpansionTile(
+          initiallyExpanded: !widget.compact && !widget.includeDeductions,
+          title: Text(widget.includeDeductions ? (sameDay(date, DateTime.now()) ? "Today's summary" : 'Daily summary') : widget.compact ? "Today's summary" : 'Sales & collections'),
           subtitle: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Column(children: [
@@ -100,11 +101,55 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
                 Expanded(child: headline('Paid sales', money(sales-due), Colors.green)),
                 Expanded(child: headline('Pending credit', money(due), Colors.deepOrange)),
               ]),
+              if (deductions != null) ...[
+                const SizedBox(height: 12),
+                Align(alignment: Alignment.centerLeft, child: headline('Total deductions', money(-deductions / 100), Theme.of(context).colorScheme.error)),
+              ],
+              if (net != null) ...[
+                const SizedBox(height: 12),
+                Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)), child: headline('Net collection on date', money(net / 100), Theme.of(context).colorScheme.onPrimaryContainer)),
+              ],
+              if (warning != null) Text(warning, style: Theme.of(context).textTheme.bodySmall),
             ]),
           ),
           childrenPadding: const EdgeInsets.all(14),
-          children: details,
+          children: [...details, ...extra],
         ));
+        if (!widget.includeDeductions) return summary();
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true),
+          builder: (context, manual) {
+            if (manual.hasError) return summary(warning: 'Unable to load deductions');
+            if (!manual.hasData) return summary(warning: 'Loading deductions…');
+            final start = DateTime(date.year, date.month, date.day);
+            final end = DateTime(date.year, date.month, date.day + 1);
+            final now = DateTime.now();
+            final result = calculateCashBalance(start: start, now: now.isBefore(end) ? now : end.subtract(const Duration(microseconds: 1)), opening: 0, transactionDocs: snapshot.data!.docs, manualDocs: manual.data!.docs);
+            final entries = result.entries;
+            int sum(String kind) => entries.where((e) => e.kind == kind).fold<int>(0, (total, e) => total + e.amount);
+            final collected = sum('Sales receipts') + sum('Credit collections');
+            final purchases = sum('Purchases') + sum('Supplier repayments');
+            final expenses = sum('Expenses');
+            final withdrawals = sum('Withdraw cash');
+            final deductions = purchases + expenses + withdrawals;
+            final error = Theme.of(context).colorScheme.error;
+            return summary(deductions: deductions, net: collected + deductions,
+              warning: result.incomplete || snapshot.data!.metadata.isFromCache || manual.data!.metadata.isFromCache ? 'Estimate: offline or incomplete payment data.' : null,
+              extra: [
+                const Divider(),
+                metric('Purchase payments (including supplier repayments)', money(purchases / 100), error),
+                metric('Business expenses', money(expenses / 100), error),
+                metric('Own withdrawals', money(withdrawals / 100), error),
+                metric('Total deductions', money(deductions / 100), error),
+                metric('Net collection on date', money((collected + deductions) / 100)),
+                ExpansionTile(title: const Text('Deduction details'), children: [
+                  for (final e in entries.reversed.where((e) => e.amount < 0))
+                    ListTile(dense: true, title: Text(e.label), subtitle: Text(e.kind), trailing: Text(money(e.amount / 100), style: TextStyle(color: error))),
+                ]),
+              ],
+            );
+          },
+        );
       },
     );
   }
