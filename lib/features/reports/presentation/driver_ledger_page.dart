@@ -152,9 +152,11 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
             if (offline) const Text('Offline estimate; may be incomplete'),
             if (snapshot.data!.metadata.isFromCache) const Text('Offline data'),
             if (widget.category == null) Card(child: Column(children: [ListTile(title: const Text('Purchases'), trailing: Text(money(purchase))), ListTile(title: const Text('Expenses'), trailing: Text(money(expense))), ListTile(title: const Text('Total cash spent'), trailing: Text(money(spent))), ListTile(title: const Text('Cash received from Admin'), trailing: Text(money(todayRows.where((row) => row.label == 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount)))), ListTile(title: const Text('Cash returned to Admin'), trailing: Text(money(-todayRows.where((row) => row.label == 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount))))])),
-            Card(child: ListTile(title: const Text('Sales and credit collected'), trailing: Text(money(received)))),
+            if (widget.category == null) Card(child: ListTile(title: const Text('Sales and credit collected'), trailing: Text(money(received)))),
+            if (widget.category == 'Expenses') Card(child: ListTile(title: const Text('Today’s driver-paid expenses'), trailing: Text(money(expense)))),
+            if (widget.category == 'Purchases') Card(child: ListTile(title: const Text('Today’s driver-paid purchases'), trailing: Text(money(purchase)))),
             if (widget.category == null) Wrap(spacing: 8, children: [for (final name in ['All', 'Sales', 'Purchases', 'Expenses', 'Transfers']) ChoiceChip(label: Text(name), selected: filter == name, onSelected: (_) => setState(() => filter = name))]),
-            if (visible.isEmpty) const ListTile(title: Text('No matching entries today')),
+            if (visible.isEmpty) ListTile(title: Text(widget.category == 'Expenses' ? 'No driver-paid expenses found today' : 'No matching entries today')),
             for (final row in visible) Card(child: ListTile(
               title: Text(row.label),
               subtitle: Text(' ${row.amount < 0 ? 'Recorded by Admin' : 'Collected by Driver'} · ${TimeOfDay.fromDateTime(row.at).format(context)}'),
