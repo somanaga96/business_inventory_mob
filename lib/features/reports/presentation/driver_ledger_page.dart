@@ -1,7 +1,9 @@
 import '../../../app_exports.dart';
 
 class DriverLedgerPage extends StatelessWidget {
-  const DriverLedgerPage({super.key});
+  const DriverLedgerPage({super.key, this.admin = false, this.overall});
+  final bool admin;
+  final int? overall;
   String money(int value) => 'Rs ${(value / 100).toStringAsFixed(2)}';
 
   @override
@@ -9,9 +11,32 @@ class DriverLedgerPage extends StatelessWidget {
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day);
     final end = DateTime(now.year, now.month, now.day + 1);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Daily business ledger')),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    final account = FirebaseFirestore.instance.collection('cashBook').doc('driver');
+    final content = StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: account.snapshots(includeMetadataChanges: true),
+      builder: (context, config) {
+        if (config.hasError) return const Text('Driver account unavailable');
+        if (!config.hasData) return const CircularProgressIndicator();
+        final data = config.data!.data();
+        final cutoff = data?['start'];
+        final initial = data?['opening'];
+        if (cutoff is! Timestamp || initial is! num) {
+          return Column(children: [
+            const ListTile(title: Text('Driver opening allocation required')),
+            if (admin) OutlinedButton(onPressed: config.data!.metadata.isFromCache ? null : () => allocate(context, account), child: const Text('Set current driver cash')),
+          ]);
+        }
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: account.collection('transfers').snapshots(includeMetadataChanges: true),
+          builder: (context, transfers) {
+            if (transfers.hasError) return const Text('Transfers unavailable');
+            if (!transfers.hasData) return const CircularProgressIndicator();
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance.collection('cashSettlements').snapshots(includeMetadataChanges: true),
+              builder: (context, settlements) {
+                if (settlements.hasError) return const Text('Settlements unavailable');
+                if (!settlements.hasData) return const CircularProgressIndicator();
+                return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance.collection('transactions').snapshots(includeMetadataChanges: true),
         builder: (context, snapshot) {
           if (snapshot.hasError) return const Center(child: Text('Unable to load ledger'));
@@ -24,7 +49,7 @@ class DriverLedgerPage extends StatelessWidget {
             final at = stamp.toDate();
             if (d['type'] == 'Sale') {
               final customer = '${d['party'] ?? 'Customer'}';
-              if (d['driverCollected'] == true && !at.isBefore(start) && at.isBefore(end)) {
+              if (d['driverCollected'] == true && !at.isBefore(cutoff.toDate()) && !at.isAfter(now)) {
                 final initial = d['initialPaidAmount'];
                 if (initial is num && initial > 0) {
                   rows.add((at: at, label: '$customer · Sales receipt', amount: (initial * 100).round()));
@@ -38,69 +63,101 @@ class DriverLedgerPage extends StatelessWidget {
                   final amount = payment['amount'];
                   if (date is! Timestamp || amount is! num || amount <= 0) continue;
                   final paidAt = date.toDate();
-                  if (!paidAt.isBefore(start) && paidAt.isBefore(end)) {
+                  if (!paidAt.isBefore(cutoff.toDate()) && !paidAt.isAfter(now)) {
                     rows.add((at: paidAt, label: '$customer · Credit collection', amount: (amount * 100).round()));
                   }
                 }
               }
               continue;
             }
-            if (at.isBefore(start) || !at.isBefore(end)) continue;
+            if (at.isBefore(cutoff.toDate()) || at.isAfter(now)) continue;
             final paid = d['type'] == 'Expense' && d['expensePaidByDriver'] == true
                 ? (((d['quantity'] as num?) ?? 1) * ((d['unitPrice'] as num?) ?? 0) * 100).round()
                 : (d['driverPaidPaise'] as num?)?.round() ?? 0;
             if (paid <= 0 || !['Purchase', 'Expense'].contains(d['type'])) continue;
             rows.add((at: at, label: '${d['productName'] ?? d['type']} · ${d['type']}', amount: -paid));
           }
+          for (final doc in transfers.data!.docs) {
+            final d = doc.data();
+            final at = d['at'];
+            final amount = d['amount'];
+            if (at is Timestamp && amount is num && !at.toDate().isBefore(cutoff.toDate()) && !at.toDate().isAfter(now)) {
+              rows.add((at: at.toDate(), label: 'Cash received from Admin', amount: amount.round()));
+            }
+          }
+          for (final doc in settlements.data!.docs) {
+            final d = doc.data();
+            final at = d['reviewedAt'];
+            final amount = d['returned'];
+            if (d['status'] == 'Approved' && at is Timestamp && amount is num && !at.toDate().isBefore(cutoff.toDate()) && !at.toDate().isAfter(now)) {
+              rows.add((at: at.toDate(), label: 'Cash returned to Admin', amount: -amount.round()));
+            }
+          }
           rows.sort((a, b) => b.at.compareTo(a.at));
-          final spent = rows.where((row) => row.amount < 0).fold<int>(0, (total, row) => total - row.amount);
-          final received = rows.where((row) => row.amount > 0).fold<int>(0, (total, row) => total + row.amount);
-          return ListView(padding: const EdgeInsets.all(12), children: [
-            Text('${now.day}/${now.month}/${now.year}', style: Theme.of(context).textTheme.titleMedium),
-            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance.collection('cashSettlements')
-                  .where('date', isEqualTo: '${DateTime(now.year, now.month, now.day - 1).year}-${DateTime(now.year, now.month, now.day - 1).month.toString().padLeft(2, '0')}-${DateTime(now.year, now.month, now.day - 1).day.toString().padLeft(2, '0')}')
-                  .snapshots(includeMetadataChanges: true),
-              builder: (context, openingSnapshot) {
-                if (openingSnapshot.hasError) {
-                  return const Card(child: ListTile(title: Text('Opening cash unavailable')));
-                }
-                if (!openingSnapshot.hasData) {
-                  return const Card(child: ListTile(title: Text('Loading opening cash...')));
-                }
-                final docs = openingSnapshot.data!.docs;
-                final previous = docs.length == 1 ? docs.single.data() : null;
-                final counted = previous?['counted'];
-                final returned = previous?['returned'];
-                final expected = previous?['expected'];
-                final approved = previous?['status'] == 'Approved';
-                final valid = approved && counted is num && returned is num &&
-                    expected is num && counted == expected && returned >= 0 && counted >= returned;
-                return Card(child: ListTile(
-                  leading: const Icon(Icons.lock_outline),
-                  title: const Text('Opening cash'),
-                  trailing: Text(valid ? money((counted - returned).round()) : 'Pending'),
-                  subtitle: Text(valid
-                      ? (openingSnapshot.data!.metadata.isFromCache ? 'Previous approved settlement · Offline' : 'Previous day approved settlement')
-                      : previous == null ? 'No previous-day settlement. Admin allocation required.'
-                      : approved ? 'Cash difference requires reconciliation.'
-                      : 'Waiting for previous-day settlement approval.'),
-                ));
-              },
-            ),
-            const Card(child: ListTile(title: Text('Running cash balance not configured'), subtitle: Text('Sales attribution and transfers must be configured before a reliable balance can be shown.'))),
+          final opening = rows.where((row) => row.at.isBefore(start)).fold<int>(initial.round(), (total, row) => total + row.amount);
+          final balance = rows.fold<int>(initial.round(), (total, row) => total + row.amount);
+          final todayRows = rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)).toList();
+          final spent = todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total - row.amount);
+          final received = todayRows.where((row) => row.amount > 0 && row.label != 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount);
+          final offline = config.data!.metadata.isFromCache || transfers.data!.metadata.isFromCache || settlements.data!.metadata.isFromCache || snapshot.data!.metadata.isFromCache;
+          final children = <Widget>[
+            Card(child: Column(children: [
+              ListTile(title: const Text('Driver cash in hand (estimated)'), trailing: Text(money(balance))),
+              ListTile(title: const Text('Opening cash'), trailing: Text(cutoff.toDate().isAfter(start) ? 'Setup today' : money(opening))),
+              if (admin && overall != null) ListTile(title: const Text('Admin cash (estimated)'), trailing: Text(money(overall! - balance))),
+              if (admin) OutlinedButton(onPressed: offline ? null : () => transfer(context, account), child: const Text('Give cash to driver')),
+            ])),
+            if (offline) const Text('Offline estimate; may be incomplete'),
             if (snapshot.data!.metadata.isFromCache) const Text('Offline data'),
             Card(child: ListTile(title: const Text('Recorded driver-paid purchases and expenses'), trailing: Text(money(spent)))),
             Card(child: ListTile(title: const Text('Sales and credit collected'), trailing: Text(money(received)))),
-            if (rows.isEmpty) const ListTile(title: Text('No driver-paid entries today')),
-            for (final row in rows) Card(child: ListTile(
+            if (todayRows.isEmpty) const ListTile(title: Text('No driver-paid entries today')),
+            for (final row in todayRows) Card(child: ListTile(
               title: Text(row.label),
               subtitle: Text(' ${row.amount < 0 ? 'Recorded by Admin' : 'Collected by Driver'} · ${TimeOfDay.fromDateTime(row.at).format(context)}'),
               trailing: Text(money(row.amount)),
             )),
-          ]);
+          ];
+          return admin ? Column(children: children) : ListView(padding: const EdgeInsets.all(12), children: children);
         },
-      ),
+      );
+              },
+            );
+          },
+        );
+      },
     );
+    return admin ? content : Scaffold(appBar: AppBar(title: const Text('Daily business ledger')), body: content);
+  }
+
+  Future<int?> askAmount(BuildContext context, String title) async {
+    String value = '';
+    return showDialog<int>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+      final n = double.tryParse(value);
+      return AlertDialog(title: Text(title), content: TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (Rs)'), onChanged: (v) => refresh(() => value = v)), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')), FilledButton(onPressed: n != null && n.isFinite && n >= 0 && n <= 1000000000 ? () => Navigator.pop(ctx, (n * 100).round()) : null, child: const Text('Confirm'))]);
+    }));
+  }
+
+  Future<void> allocate(BuildContext context, DocumentReference<Map<String, dynamic>> account) async {
+    final amount = await askAmount(context, 'Current physical driver cash (one-time setup)');
+    if (amount == null) return;
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        if ((await tx.get(account)).exists) throw StateError('Already configured');
+        tx.set(account, {'opening': amount, 'start': FieldValue.serverTimestamp()});
+      });
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to initialize driver cash')));
+    }
+  }
+
+  Future<void> transfer(BuildContext context, DocumentReference<Map<String, dynamic>> account) async {
+    final amount = await askAmount(context, 'Cash physically given to driver');
+    if (amount == null || amount <= 0) return;
+    try {
+      await account.collection('transfers').add({'amount': amount, 'at': FieldValue.serverTimestamp()});
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to record transfer')));
+    }
   }
 }
