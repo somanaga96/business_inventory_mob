@@ -52,6 +52,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           final start = DateTime(now.year, now.month, now.day);
           final end = DateTime(now.year, now.month, now.day + 1);
           final rows = <({DateTime at, String label, int amount})>[];
+          final beforeSetup = <({DateTime at, String label, int amount})>[];
           for (final doc in snapshot.data!.docs) {
             final d = doc.data();
             final stamp = d['transactionDate'] ?? d['createdAt'];
@@ -59,10 +60,21 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
             final at = stamp.toDate();
             if (d['type'] == 'Sale') {
               final customer = '${d['party'] ?? 'Customer'}';
-              if (d['driverCollected'] == true && !at.isBefore(cutoff.toDate()) && !at.isAfter(now)) {
+              // Admin confirmed all legacy sales on 24 Dec 2026 were driver sales.
+              final confirmedLegacy = d['driverCollected'] == null &&
+                  at.year == 2026 && at.month == 12 && at.day == 24;
+              if ((d['driverCollected'] == true || confirmedLegacy) && !at.isAfter(now)) {
                 final initial = d['initialPaidAmount'];
-                if (initial is num && initial > 0) {
-                  rows.add((at: at, label: '$customer · Sales receipt', amount: (initial * 100).round()));
+                final amount = initial is num ? initial : d['isCredit'] != true
+                    ? ((d['quantity'] as num? ?? 0) * (d['unitPrice'] as num? ?? 0))
+                    : 0;
+                if (amount > 0) {
+                  final receipt = (at: at, label: '$customer · Sales receipt', amount: (amount * 100).round());
+                  if (!at.isBefore(cutoff.toDate())) {
+                    rows.add(receipt);
+                  } else if (!at.isBefore(start) && at.isBefore(end)) {
+                    beforeSetup.add(receipt);
+                  }
                 }
               }
               final payments = d['creditPayments'];
@@ -106,7 +118,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           rows.sort((a, b) => b.at.compareTo(a.at));
           final opening = rows.where((row) => row.at.isBefore(start)).fold<int>(initial.round(), (total, row) => total + row.amount);
           final balance = rows.fold<int>(initial.round(), (total, row) => total + row.amount);
-          final todayRows = rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)).toList();
+          final todayRows = [...rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)), ...beforeSetup]..sort((a, b) => b.at.compareTo(a.at));
           final spent = todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total - row.amount);
           final received = todayRows.where((row) => row.amount > 0 && row.label != 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount);
           final offline = config.data!.metadata.isFromCache || transfers.data!.metadata.isFromCache || settlements.data!.metadata.isFromCache || snapshot.data!.metadata.isFromCache;
@@ -121,6 +133,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               if (admin && overall != null) ListTile(title: const Text('Admin cash (estimated)'), trailing: Text(money(overall! - balance))),
               if (admin) OutlinedButton(onPressed: offline ? null : () => transfer(context, account), child: const Text('Give cash to driver')),
             ])),
+            if (beforeSetup.isNotEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Sales before initial setup are shown for history only; they are not added again to cash in hand.')),
             if (offline) const Text('Offline estimate; may be incomplete'),
             if (snapshot.data!.metadata.isFromCache) const Text('Offline data'),
             if (widget.category == null) Card(child: Column(children: [ListTile(title: const Text('Purchases'), trailing: Text(money(purchase))), ListTile(title: const Text('Expenses'), trailing: Text(money(expense))), ListTile(title: const Text('Total cash spent'), trailing: Text(money(spent))), ListTile(title: const Text('Cash received from Admin'), trailing: Text(money(todayRows.where((row) => row.label == 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount)))), ListTile(title: const Text('Cash returned to Admin'), trailing: Text(money(-todayRows.where((row) => row.label == 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount))))])),
