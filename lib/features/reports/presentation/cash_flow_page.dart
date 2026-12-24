@@ -469,8 +469,10 @@ class _CashFlowPageState extends State<CashFlowPage> {
       return ResponsivePage(children:[
         const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),
         Card(color:primary,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Overall business cash (estimated)',style:TextStyle(color:Colors.white)),Text(money(balance),style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold)),Text('Tracking since ${date(start)}',style:const TextStyle(color:Colors.white))]))),
-        if(tab=='Overview') DriverLedgerPage(admin: true, overall: balance),
-        const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
+        if(tab=='Overview') ...[
+          Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
+          DriverLedgerPage(admin: true, overall: balance),
+        ],
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
         if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
         Row(children: [
@@ -523,19 +525,33 @@ class _CashFlowPageState extends State<CashFlowPage> {
           ),
         ]),
         if(unavailable && !reporting) const Text('Cash tracking was not active during this period.'),
-        Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Withdrawals','Cumulative'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;}))]),
+        SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Withdrawals','Cumulative']) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;})))])),
         if(tab=='Withdrawals') ...[
           Card(child: Column(children: [metric('Total withdrawals', selected.where((e) => e.kind == 'Withdraw cash').fold<int>(0, (total, e) => total - e.amount)), metric('Driver cash withdrawals', records.data!.docs.where((doc) => doc.data()['driverSource'] == true && selected.any((e) => e.kind == 'Withdraw cash' && e.sourceId == doc.id)).fold<int>(0, (total, doc) => total + ((doc.data()['amount'] as num?)?.round() ?? 0)))])),
           for(final e in selected.reversed.where((e) => e.kind == 'Withdraw cash')) movementTile(e),
         ],
         if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until, trackingStart: start, opening: opening, ledgerEntries: entries, balanceReliable: !incomplete && !tx.data!.metadata.isFromCache && !records.data!.metadata.isFromCache && !config.data!.metadata.isFromCache),
         if(!unavailable && tab=='Overview')...[
-          Card(child:Column(children:[metric(isToday?'Opening balance today':'Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),if(isToday)metric('Today alone cash in hand',incoming-outgoing),metric(isToday?'Cash in hand today':'Closing cash for selected period',running)])),
-          Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
+          Card(child: Column(children: [
+            ExpansionTile(title: Text(isToday ? "Today's cash summary" : 'Selected period summary'), subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Opening: ${money(periodOpening)}'),
+              Row(children: [
+                Expanded(child: Text('Cash in\n${money(incoming)}', style: const TextStyle(color: Colors.green))),
+                Expanded(child: Text('Cash out\n${money(outgoing)}', style: TextStyle(color: Theme.of(context).colorScheme.error))),
+              ]),
+            ]), children: [
+              for (final entry in categories.entries) metric(entry.key, entry.value),
+              const Padding(padding: EdgeInsets.all(8), child: Text('Receipts and payments are treated as cash. Edits and deletions recalculate the ledger.')),
+            ]),
+            metric('Net cash movement', incoming-outgoing),
+            metric('Closing balance', running),
+          ])),
+
           OutlinedButton(onPressed:busy?null:()=>input('Verification',expected:balance),child:const Text('Verify money in hand')),
           if(checks.isNotEmpty)Card(child:Column(children:[ListTile(title:const Text('Last verification'),subtitle:Text(time(checks.first['at'])!.toString())),metric('Actual cash',(checks.first['amount'] as num).toInt()),metric('Difference at verification',(checks.first['amount'] as num).toInt()-(checks.first['expected'] as num).toInt())])),
         ],
         if(!unavailable && tab=='Transactions')...[
+          Card(child: ExpansionTile(title: const Text('Driver transactions today'), children: [DriverLedgerPage(admin: true, category: 'All')])),
           Row(children:[IconButton(onPressed:current>0?()=>setState(()=>page=current-1):null,icon:const Icon(Icons.chevron_left)),Expanded(child:Text('Page ${current+1} of $pages',textAlign:TextAlign.center)),IconButton(onPressed:current+1<pages?()=>setState(()=>page=current+1):null,icon:const Icon(Icons.chevron_right))]),
           for(final e in selected.reversed.skip(current*25).take(25)) movementTile(e),
         ],
