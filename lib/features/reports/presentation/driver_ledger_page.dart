@@ -23,7 +23,9 @@ class DriverLedgerPage extends StatelessWidget {
             if (stamp is! Timestamp) continue;
             final at = stamp.toDate();
             if (at.isBefore(start) || !at.isBefore(end)) continue;
-            final paid = (d['driverPaidPaise'] as num?)?.round() ?? 0;
+            final paid = d['type'] == 'Expense' && d['expensePaidByDriver'] == true
+                ? (((d['quantity'] as num?) ?? 1) * ((d['unitPrice'] as num?) ?? 0) * 100).round()
+                : (d['driverPaidPaise'] as num?)?.round() ?? 0;
             if (paid <= 0 || !['Purchase', 'Expense'].contains(d['type'])) continue;
             rows.add((at: at, label: '${d['productName'] ?? d['type']} · ${d['type']}', amount: -paid));
           }
