@@ -33,7 +33,38 @@ class DriverLedgerPage extends StatelessWidget {
           final spent = rows.fold<int>(0, (total, row) => total - row.amount);
           return ListView(padding: const EdgeInsets.all(12), children: [
             Text('${now.day}/${now.month}/${now.year}', style: Theme.of(context).textTheme.titleMedium),
-            const Card(child: ListTile(title: Text('Cash balance not configured'), subtitle: Text('Opening allocation, sales attribution and transfers must be configured before a reliable balance can be shown.'))),
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance.collection('cashSettlements')
+                  .where('date', isEqualTo: '${DateTime(now.year, now.month, now.day - 1).year}-${DateTime(now.year, now.month, now.day - 1).month.toString().padLeft(2, '0')}-${DateTime(now.year, now.month, now.day - 1).day.toString().padLeft(2, '0')}')
+                  .snapshots(includeMetadataChanges: true),
+              builder: (context, openingSnapshot) {
+                if (openingSnapshot.hasError) {
+                  return const Card(child: ListTile(title: Text('Opening cash unavailable')));
+                }
+                if (!openingSnapshot.hasData) {
+                  return const Card(child: ListTile(title: Text('Loading opening cash...')));
+                }
+                final docs = openingSnapshot.data!.docs;
+                final previous = docs.length == 1 ? docs.single.data() : null;
+                final counted = previous?['counted'];
+                final returned = previous?['returned'];
+                final expected = previous?['expected'];
+                final approved = previous?['status'] == 'Approved';
+                final valid = approved && counted is num && returned is num &&
+                    expected is num && counted == expected && returned >= 0 && counted >= returned;
+                return Card(child: ListTile(
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('Opening cash'),
+                  trailing: Text(valid ? money((counted - returned).round()) : 'Pending'),
+                  subtitle: Text(valid
+                      ? (openingSnapshot.data!.metadata.isFromCache ? 'Previous approved settlement · Offline' : 'Previous day approved settlement')
+                      : previous == null ? 'No previous-day settlement. Admin allocation required.'
+                      : approved ? 'Cash difference requires reconciliation.'
+                      : 'Waiting for previous-day settlement approval.'),
+                ));
+              },
+            ),
+            const Card(child: ListTile(title: Text('Running cash balance not configured'), subtitle: Text('Sales attribution and transfers must be configured before a reliable balance can be shown.'))),
             if (snapshot.data!.metadata.isFromCache) const Text('Offline data'),
             Card(child: ListTile(title: const Text('Recorded driver-paid purchases and expenses'), trailing: Text(money(spent)))),
             if (rows.isEmpty) const ListTile(title: Text('No driver-paid entries today')),
