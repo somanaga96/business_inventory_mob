@@ -1173,14 +1173,16 @@ class _InventoryHomeState extends State<InventoryHome> {
     String party,
     String city,
     String note,
-    DateTime date,
-  ) => controller.recordExpense(
+    DateTime date, {
+    bool driverPaid = false,
+  }) => controller.recordExpense(
     description: description,
     amount: amount,
     party: party,
     city: city,
     note: note,
     date: date,
+    driverPaid: driverPaid,
   );
 
   Future<void> editProduct(Product p) async {
