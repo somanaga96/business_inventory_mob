@@ -42,7 +42,6 @@ class Sales2HomePage extends StatefulWidget {
 
 class _Sales2HomePageState extends State<Sales2HomePage> {
   var tab = 0;
-  String historySection = 'Orders';
   String query = '';
   String? category;
 
@@ -158,15 +157,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
           ),
         ],
       ),
-      Column(children: [
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Wrap(spacing: 8, children: [
-          for (final section in ['Orders', 'Purchases', 'Expenses', 'Withdrawals'])
-            ChoiceChip(label: Text(section), selected: historySection == section, onSelected: (_) => setState(() => historySection = section)),
-        ])),
-        Expanded(child: historySection == 'Orders'
-          ? BillsHistory(controller: widget.controller, products: widget.products, todayOnly: true, readOnly: true, showDailySummary: true, language: widget.language)
-          : DriverLedgerPage(key: ValueKey(historySection), embedded: true, category: historySection)),
-      ]),
+      BillsHistory(controller: widget.controller, products: widget.products, todayOnly: true, readOnly: true, showDailySummary: true, language: widget.language),
       DebtPage(controller: widget.controller, driverCollected: true),
     ];
 
