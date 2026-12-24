@@ -87,15 +87,18 @@ class _CashFlowPageState extends State<CashFlowPage> {
 
   Future<void> input(String kind, {int expected = 0}) async {
     String amount = '', reason = '';
-    final result = await showDialog<({int amount,String reason})>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
+    var driverSource = false;
+    final result = await showDialog<({int amount,String reason,bool driverSource})>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
       final n=double.tryParse(amount);
       final valid=n!=null && n.isFinite && n>=0 && n<=1000000000 && (kind=='Opening'||kind=='Verification'||(n>0&&reason.trim().isNotEmpty));
-      return AlertDialog(title:Text(kind),content:Column(mainAxisSize:MainAxisSize.min,children:[
+      return AlertDialog(title:Text(kind),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(kind=='Withdraw cash') RadioGroup<bool>(groupValue: driverSource, onChanged: (v) { if(v != null) refresh(() => driverSource = v); }, child: const Column(children: [RadioListTile(value: false, title: Text('Overall business cash')), RadioListTile(value: true, title: Text('Driver cash'))])),
         if(kind=='Opening') const Text('Count your cash now. Only later transactions will be included.'),
         if(kind=='Verification') Text('Calculated: ${money(expected)}. Verification does not change the balance.'),
         TextField(keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount (Rs)'),onChanged:(v)=>refresh(()=>amount=v)),
         TextField(decoration:const InputDecoration(labelText:'Reason / notes'),onChanged:(v)=>refresh(()=>reason=v)),
-      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:valid?()=>Navigator.pop(ctx,(amount:cents(n),reason:reason.trim())):null,child:const Text('Save'))]);
+      if(kind=='Withdraw cash') Text(driverSource ? 'Deducts from overall business and driver cash.' : 'Deducts from overall business only.'),
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:valid?()=>Navigator.pop(ctx,(amount:cents(n),reason:reason.trim(),driverSource:driverSource)):null,child:const Text('Save'))]);
     }));
     if(result==null||!mounted||busy)return;
     setState(()=>busy=true);
@@ -106,7 +109,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           tx.set(book,{'opening':result.amount,'start':FieldValue.serverTimestamp(),'note':result.reason});
         });
       }else{
-        await book.collection('entries').add({'kind':kind,'amount':result.amount,'reason':result.reason,'at':FieldValue.serverTimestamp(),if(kind=='Verification')'expected':expected});
+        await book.collection('entries').add({'kind':kind,'amount':result.amount,'reason':result.reason,if(kind=='Withdraw cash')'driverSource':result.driverSource,'at':FieldValue.serverTimestamp(),if(kind=='Verification')'expected':expected});
       }
     }catch(error){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is FirebaseException ? 'Unable to save cash record: ${error.code}' : error is StateError ? 'Cash book already initialized. Reopen Cash Flow.' : 'Unable to save cash record')));
@@ -120,16 +123,21 @@ class _CashFlowPageState extends State<CashFlowPage> {
     final ref = isExpense
         ? FirebaseFirestore.instance.collection('transactions').doc(e.sourceId)
         : book.collection('entries').doc(e.sourceId);
+    final original = await ref.get(const GetOptions(source: Source.server));
+    if (!mounted) return;
+    var driverSource = original.data()?['driverSource'] == true;
+    final originalSource = driverSource;
     final amount = TextEditingController(text: (e.amount.abs() / 100).toStringAsFixed(2));
     final reason = TextEditingController(text: e.label);
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
         title: Text(remove ? 'Delete transaction?' : 'Edit transaction'),
         content: remove
             ? Text('Remove ${e.kind} of ${money(e.amount.abs())}? Cash balance will change by ${money(-e.amount)}.')
             : Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(e.kind),
+                if(e.kind == 'Withdraw cash') RadioGroup<bool>(groupValue: driverSource, onChanged: (v) { if(v != null) refresh(() => driverSource = v); }, child: const Column(children: [RadioListTile(value: false, title: Text('Overall business cash')), RadioListTile(value: true, title: Text('Driver cash'))])),
                 TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (Rs)')),
                 TextField(controller: reason, decoration: const InputDecoration(labelText: 'Description')),
               ]),
@@ -137,7 +145,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(remove ? 'Delete' : 'Save')),
         ],
-      ),
+      )),
     );
     final value = double.tryParse(amount.text);
     final description = reason.text.trim();
@@ -156,7 +164,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
         if (data == null) throw StateError('Transaction no longer exists.');
         if (isExpense) {
           if (data['type'] != 'Expense' || _cashCents(((data['quantity'] as num?) ?? 0) * ((data['unitPrice'] as num?) ?? 0)) != e.amount.abs()) throw StateError('Expense changed. Reload first.');
-        } else if (data['kind'] != e.kind || data['amount'] != e.amount.abs()) {
+        } else if (data['kind'] != e.kind || data['amount'] != e.amount.abs() || (data['driverSource'] == true) != originalSource) {
           throw StateError('Cash record changed. Reload first.');
         }
         if (remove) {
@@ -164,7 +172,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
         } else {
           tx.update(ref, isExpense
               ? {'productName': description, 'quantity': 1, 'unitPrice': cents(value!) / 100, 'updatedAt': FieldValue.serverTimestamp()}
-              : {'reason': description, 'amount': cents(value!), 'updatedAt': FieldValue.serverTimestamp()});
+              : {'reason': description, 'amount': cents(value!), if(e.kind == 'Withdraw cash') 'driverSource': driverSource, 'updatedAt': FieldValue.serverTimestamp()});
         }
       });
       if (mounted) setState(() => expandedMovement = null);
@@ -460,7 +468,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
       final pages=math.max(1,(selected.length/25).ceil()),current=page.clamp(0,math.max(1,(selected.length/25).ceil())-1).toInt();
       return ResponsivePage(children:[
         const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),
-        Card(color:primary,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Current estimated money in hand',style:TextStyle(color:Colors.white)),Text(money(balance),style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold)),Text('Tracking since ${date(start)}',style:const TextStyle(color:Colors.white))]))),
+        Card(color:primary,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Overall business cash (estimated)',style:TextStyle(color:Colors.white)),Text(money(balance),style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold)),Text('Tracking since ${date(start)}',style:const TextStyle(color:Colors.white))]))),
         if(tab=='Overview') DriverLedgerPage(admin: true, overall: balance),
         const Text('All receipts, purchases and expenses are assumed to be cash. Edits and deletions recalculate the ledger.'),
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
@@ -515,7 +523,11 @@ class _CashFlowPageState extends State<CashFlowPage> {
           ),
         ]),
         if(unavailable && !reporting) const Text('Cash tracking was not active during this period.'),
-        Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Cumulative'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;}))]),
+        Wrap(spacing:6,children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Withdrawals','Cumulative'])ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;}))]),
+        if(tab=='Withdrawals') ...[
+          Card(child: Column(children: [metric('Total withdrawals', selected.where((e) => e.kind == 'Withdraw cash').fold<int>(0, (total, e) => total - e.amount)), metric('Driver cash withdrawals', records.data!.docs.where((doc) => doc.data()['driverSource'] == true && selected.any((e) => e.kind == 'Withdraw cash' && e.sourceId == doc.id)).fold<int>(0, (total, doc) => total + ((doc.data()['amount'] as num?)?.round() ?? 0)))])),
+          for(final e in selected.reversed.where((e) => e.kind == 'Withdraw cash')) movementTile(e),
+        ],
         if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until, trackingStart: start, opening: opening, ledgerEntries: entries, balanceReliable: !incomplete && !tx.data!.metadata.isFromCache && !records.data!.metadata.isFromCache && !config.data!.metadata.isFromCache),
         if(!unavailable && tab=='Overview')...[
           Card(child:Column(children:[metric(isToday?'Opening balance today':'Opening balance',periodOpening),metric('Cash in',incoming),metric('Cash out',outgoing),if(isToday)metric('Today alone cash in hand',incoming-outgoing),metric(isToday?'Cash in hand today':'Closing cash for selected period',running)])),
