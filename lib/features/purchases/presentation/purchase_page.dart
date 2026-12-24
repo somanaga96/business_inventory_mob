@@ -16,6 +16,7 @@ class PurchasePage extends StatefulWidget {
     String,
     DateTime, {
     int? supplierPaidPaise,
+    int? driverPaidPaise,
   })
   submit;
   final Future<void> Function(String, double, String, String, String, DateTime) recordExpense;
@@ -32,6 +33,8 @@ class _PurchasePageState extends State<PurchasePage> {
   bool byTotal = false;
   String paymentMode = 'Fully paid';
   final paid = TextEditingController();
+  String payer = 'Admin';
+  String driverContribution = '';
   int get purchaseTotalPaise {
     final value = byTotal ? enteredTotal : (int.tryParse(quantity.text) ?? 0) * (double.tryParse(price.text) ?? 0);
     return value == null || !value.isFinite || value < 0 || value > 1000000000 ? 0 : (value * 100).round();
@@ -152,6 +155,16 @@ class _PurchasePageState extends State<PurchasePage> {
       }
       supplierPaidPaise = (value * 100).round();
     }
+    int? driverPaidPaise;
+    if (type == 'Purchase') {
+      final payment = supplierPaidPaise ?? purchaseTotalPaise;
+      final split = double.tryParse(driverContribution);
+      if (payer == 'Split' && payment > 0 && (split == null || !split.isFinite || split < 0 || split > payment / 100)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid driver contribution.')));
+        return;
+      }
+      driverPaidPaise = payer == 'Driver' ? payment : payer == 'Split' && payment > 0 ? (split! * 100).round() : 0;
+    }
     final stockOut = type == 'Sale' || type == 'Damage' || type == 'Stolen';
     if (stockOut && amount > currentProduct.quantity) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -176,11 +189,14 @@ class _PurchasePageState extends State<PurchasePage> {
         note.text.trim(),
         date,
         supplierPaidPaise: supplierPaidPaise,
+        driverPaidPaise: driverPaidPaise,
       );
       if (mounted) {
         setState(() {
           paymentMode = 'Fully paid';
           paid.clear();
+          payer = 'Admin';
+          driverContribution = '';
           selected = null;
           quantity.clear();
           price.clear();
@@ -348,6 +364,20 @@ class _PurchasePageState extends State<PurchasePage> {
                     items: ['Fully paid', 'Partially paid', 'Full credit'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
                     onChanged: saving ? null : (v) => setState(() => paymentMode = v ?? 'Fully paid'),
                   ),
+                  if (paymentMode != 'Full credit') ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: payer,
+                      decoration: const InputDecoration(labelText: 'Who paid?'),
+                      items: ['Admin', 'Driver', 'Split'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                      onChanged: saving ? null : (v) => setState(() => payer = v ?? 'Admin'),
+                    ),
+                    if (payer == 'Split') TextFormField(
+                      initialValue: driverContribution,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Driver contribution (Rs)', helperText: 'Remaining paid amount comes from Admin'),
+                      onChanged: (v) => driverContribution = v,
+                    ),
+                  ],
                   if (paymentMode == 'Partially paid') TextField(controller: paid, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount paid (Rs)'), onChanged: (_) => setState(() {})),
                   if (paymentMode != 'Fully paid') Text('Supplier name and city required. Outstanding: Rs ${(purchaseTotalPaise / 100 - (paymentMode == 'Full credit' ? 0 : double.tryParse(paid.text) ?? 0)).toStringAsFixed(2)}'),
                   const SizedBox(height: 14),
