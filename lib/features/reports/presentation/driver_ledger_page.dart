@@ -165,6 +165,10 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
                 ],
               ),
               if (admin && overall != null) ListTile(title: const Text('Admin cash (estimated)'), trailing: Text(money(overall! - balance))),
+              if (admin) OutlinedButton(
+                onPressed: offline ? null : () => correctSetup(context, account, cutoff, initial.round(), rows, beforeSetup),
+                child: const Text('Edit initial setup'),
+              ),
               if (admin) OutlinedButton(onPressed: offline ? null : () => transfer(context, account), child: const Text('Give cash to driver')),
             ])),
             if (beforeSetup.isNotEmpty) Card(child: ExpansionTile(
@@ -219,6 +223,90 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
       });
     } catch (_) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to initialize driver cash')));
+    }
+  }
+
+  Future<void> correctSetup(
+    BuildContext context,
+    DocumentReference<Map<String, dynamic>> account,
+    Timestamp oldStart,
+    int oldOpening,
+    List<({DateTime at, String label, int amount})> rows,
+    List<({DateTime at, String label, int amount})> beforeSetup,
+  ) async {
+    final oldDate = oldStart.toDate();
+    final midnight = DateTime(oldDate.year, oldDate.month, oldDate.day);
+    var effective = oldDate;
+    var amountText = (oldOpening / 100).toStringAsFixed(2);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          final amount = double.tryParse(amountText);
+          final valid = amount != null && amount.isFinite && amount >= 0 && amount <= 1000000000;
+          final preview = valid
+              ? [...rows, ...beforeSetup]
+                  .where((row) => !row.at.isBefore(effective))
+                  .fold<int>((amount * 100).round(), (total, row) => total + row.amount)
+              : null;
+          return AlertDialog(
+            title: const Text('Edit initial cash setup'),
+            content: SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Enter physical cash held at the selected starting time. Earlier receipts must not be counted twice.'),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: amountText,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Opening cash (Rs)', border: OutlineInputBorder()),
+                  onChanged: (value) => refresh(() => amountText = value),
+                ),
+                const SizedBox(height: 12),
+                Text(MaterialLocalizations.of(ctx).formatCompactDate(effective)),
+                RadioGroup<DateTime>(
+                  groupValue: effective,
+                  onChanged: (value) { if (value != null) refresh(() => effective = value); },
+                  child: Column(children: [
+                    RadioListTile(value: oldDate, title: Text('Original time: ${TimeOfDay.fromDateTime(oldDate).format(ctx)}')),
+                    if (midnight != oldDate) RadioListTile(value: midnight, title: const Text('Start of setup day (12:00 AM)')),
+                  ]),
+                ),
+                if (preview != null) Text('Estimated balance preview: ${money(preview)}'),
+                const Text('Preview uses currently loaded entries. Verify against physical cash before saving.'),
+              ],
+            )),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: valid ? () => Navigator.pop(ctx, true) : null, child: const Text('Save correction')),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmed != true) return;
+    final opening = (double.parse(amountText) * 100).round();
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final current = (await tx.get(account)).data();
+        if (current == null || current['start'] != oldStart || current['opening'] != oldOpening) {
+          throw StateError('Setup changed; reopen and retry');
+        }
+        tx.update(account, {
+          'start': Timestamp.fromDate(effective),
+          'opening': opening,
+          'originalStart': current['originalStart'] ?? oldStart,
+          'originalOpening': current['originalOpening'] ?? oldOpening,
+          'correctedAt': FieldValue.serverTimestamp(),
+          'setupCorrections': FieldValue.arrayUnion([
+            {'previousStart': oldStart, 'previousOpening': oldOpening, 'newStart': Timestamp.fromDate(effective), 'newOpening': opening, 'at': Timestamp.now()},
+          ]),
+        });
+      });
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Initial cash setup corrected')));
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to correct setup; refresh and retry')));
     }
   }
 
