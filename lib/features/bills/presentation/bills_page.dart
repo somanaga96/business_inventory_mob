@@ -313,6 +313,7 @@ class _BillsState extends State<Bills> {
         date: completedAt,
         isCredit: isCredit,
         creditPaidAmount: isCredit ? paidNow : total,
+        driverCollected: widget.lockPreviousOnNewOrder,
       );
       completedItems = List.generate(
         saleItems.length,
