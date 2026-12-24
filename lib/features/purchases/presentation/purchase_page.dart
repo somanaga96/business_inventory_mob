@@ -108,6 +108,7 @@ class _PurchasePageState extends State<PurchasePage> {
         if (mounted) {
           setState(() {
             expenseDescription.clear();
+            payer = 'Admin';
             price.clear();
             party.clear();
             city.clear();
@@ -240,12 +241,6 @@ class _PurchasePageState extends State<PurchasePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (type == 'Expense') DropdownButtonFormField<String>(
-                  initialValue: payer == 'Driver' ? 'Driver' : 'Admin',
-                  decoration: const InputDecoration(labelText: 'Who paid the expense?'),
-                  items: ['Admin', 'Driver'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
-                  onChanged: saving ? null : (v) => setState(() => payer = v ?? 'Admin'),
-                ),
                 DropdownButtonFormField<String>(
                   initialValue: type,
                   decoration: InputDecoration(
@@ -271,7 +266,7 @@ class _PurchasePageState extends State<PurchasePage> {
                     ),
                   ],
                   onChanged: (value) {
-                    if (value != null) setState(() => type = value);
+                    if (value != null) setState(() { type = value; payer = 'Admin'; driverContribution = ''; });
                   },
                 ),
                 if (type == 'Purchase' && widget.controller != null) ...[
@@ -297,6 +292,21 @@ class _PurchasePageState extends State<PurchasePage> {
                       prefixText: '₹ ',
                       border: OutlineInputBorder(),
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('expense-payer-$payer'),
+                    initialValue: payer == 'Driver' ? 'Driver' : 'Admin',
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: _text('Who paid the expense?', 'செலவு செய்தவர்'),
+                      border: const OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'Admin', child: Text('Admin')),
+                      DropdownMenuItem(value: 'Driver', child: Text('Driver')),
+                    ],
+                    onChanged: saving ? null : (v) => setState(() => payer = v ?? 'Admin'),
                   ),
                   const SizedBox(height: 14),
                 ] else ...[
