@@ -155,6 +155,17 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     final purchase = _isPurchase(data);
     bool byTotal = purchase;
     final laterPaid = _paidPaise(data) - _initialPaise(data);
+    final oldDriverPaid = (data['driverPaidPaise'] as num?)?.round() ?? 0;
+    var payer = oldDriverPaid == 0 ? 'Admin' : oldDriverPaid == _initialPaise(data) ? 'Driver' : 'Split';
+    final driverAmount = TextEditingController(text: (oldDriverPaid / 100).toStringAsFixed(2));
+    int? driverAllocation(int? paid) {
+      if (paid == null || paid < 0) return null;
+      if (paid == 0 || payer == 'Admin') return 0;
+      if (payer == 'Driver') return paid;
+      final value = double.tryParse(driverAmount.text);
+      if (value == null || !value.isFinite || value < 0 || value > paid / 100) return null;
+      return (value * 100).round();
+    }
     final initialPaid = TextEditingController(text: (_initialPaise(data) / 100).toStringAsFixed(2));
     var paymentMode = _initialPaise(data) == 0 ? 2 : _duePaise(data) == 0 && laterPaid == 0 ? 0 : 1;
     final totalAmount = TextEditingController(text: _total(data).toStringAsFixed(2));
@@ -241,13 +252,31 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                     TextField(controller: initialPaid, onChanged: (_) => setDialogState(() {}),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(labelText: 'Paid at purchase (Rs)')),
+                  if (paymentMode != 2) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: payer,
+                      decoration: const InputDecoration(labelText: 'Who paid at purchase?', border: OutlineInputBorder()),
+                      items: const [
+                        DropdownMenuItem(value: 'Admin', child: Text('Admin')),
+                        DropdownMenuItem(value: 'Driver', child: Text('Driver')),
+                        DropdownMenuItem(value: 'Split', child: Text('Split')),
+                      ],
+                      onChanged: (value) => setDialogState(() => payer = value ?? 'Admin'),
+                    ),
+                    if (payer == 'Split') TextField(controller: driverAmount, onChanged: (_) => setDialogState(() {}), keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Driver contribution (Rs)')),
+                  ],
                   Builder(builder: (context) {
                     final total = purchaseTotal();
                     final paid = correctedPaid(total);
                     if (total == null || paid == null || paid < 0 || paid + laterPaid > total) {
                       return const Text('Check purchase amount and payments.');
                     }
+                    final driver = driverAllocation(paid);
+                    if (driver == null) return const Text('Check driver contribution.');
                     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Admin paid: ${_money(paid - driver)}'),
+                      Text('Driver paid: ${_money(driver)}'),
                       Text('Initial paid: ${_money(paid)}'),
                       if (laterPaid > 0) Text('Later payments (retained): ${_money(laterPaid)}'),
                       Text('Pending supplier credit: ${_money(total - paid - laterPaid)}'),
@@ -297,7 +326,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
                 if (purchase) {
                   final total = purchaseTotal();
                   final paid = correctedPaid(total);
-                  if (total == null || paid == null || paid < 0 || paid + laterPaid > total ||
+                  if (total == null || paid == null || paid < 0 || paid + laterPaid > total || driverAllocation(paid) == null ||
                       (paid + laterPaid < total && party.text.trim().isEmpty)) {
                     ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('Check payment amounts and enter supplier name for credit.')));
                     return;
@@ -359,6 +388,8 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
               date: date,
               correctedSupplierInitialPaidPaise: purchase ? correctedPaid(purchaseTotal()) : null,
               expectedSupplierPaidPaise: purchase ? _paidPaise(data) : null,
+              correctedDriverPaidPaise: purchase ? driverAllocation(correctedPaid(purchaseTotal())) : null,
+              expectedDriverPaidPaise: purchase ? oldDriverPaid : null,
             );
           }
         } catch (error) {
@@ -370,7 +401,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         }
       }
     }
-    for (final controller in [description, quantity, price, totalAmount, party, city, note, initialPaid]) {
+    for (final controller in [description, quantity, price, totalAmount, party, city, note, initialPaid, driverAmount]) {
       controller.dispose();
     }
   }
