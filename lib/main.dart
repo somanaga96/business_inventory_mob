@@ -500,6 +500,37 @@ class InventoryHome extends StatefulWidget {
 class _InventoryHomeState extends State<InventoryHome> {
   int tab = 0;
   ProductNameLanguage productLanguage = ProductNameLanguage.english;
+  bool languageChanged = false;
+  final languageStorage = const FlutterSecureStorage();
+
+  String get languageKey => 'product_language_${widget.user.username}';
+
+  Future<void> restoreProductLanguage() async {
+    try {
+      final saved = await languageStorage.read(key: languageKey);
+      if (!mounted || languageChanged) return;
+      for (final language in ProductNameLanguage.values) {
+        if (language.name == saved) {
+          setState(() => productLanguage = language);
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> changeProductLanguage(ProductNameLanguage language) async {
+    languageChanged = true;
+    setState(() => productLanguage = language);
+    try {
+      await languageStorage.write(key: languageKey, value: language.name);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save language preference.')),
+      );
+    }
+  }
+
   late final InventoryController controller;
   bool firebaseReady = false;
   bool productNumberMigrationStarted = false;
@@ -532,6 +563,7 @@ class _InventoryHomeState extends State<InventoryHome> {
       UserRole.sales1 => ProductNameLanguage.marathi,
       UserRole.admin => ProductNameLanguage.tamil,
     };
+    unawaited(restoreProductLanguage());
     controller = InventoryController();
     try {
       FirebaseFirestore.instance;
@@ -560,7 +592,7 @@ class _InventoryHomeState extends State<InventoryHome> {
           controller: controller,
           language: productLanguage,
           onLogout: widget.onLogout,
-          onLanguageChanged: (language) => setState(() => productLanguage = language),
+          onLanguageChanged: changeProductLanguage,
         );
       }
       final isSalesUser = widget.user.role == UserRole.sales1;
@@ -600,7 +632,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                           .toList(),
                       onChanged: (language) {
                         if (language != null) {
-                          setState(() => productLanguage = language);
+                          unawaited(changeProductLanguage(language));
                         }
                       },
                     ),
@@ -786,7 +818,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                         .toList(),
                     onChanged: (language) {
                       if (language != null) {
-                        setState(() => productLanguage = language);
+                        unawaited(changeProductLanguage(language));
                       }
                     },
                   ),
