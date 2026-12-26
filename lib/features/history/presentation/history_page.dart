@@ -22,7 +22,7 @@ class _HistoryPageState extends State<HistoryPage> {
   DateTime to = DateTime.now();
   Set<String> filters = {};
   static const stockTypes = ['Purchases', 'Orders', 'Loss', 'Damage', 'Stolen', 'Adjustments', 'Returns'];
-  static const financialTypes = ['Expenses', 'Add cash', 'Withdraw cash'];
+  static const financialTypes = ['Expenses', 'Add cash', 'Withdraw cash', 'Cash given to driver', 'Cash received from driver'];
   String get filter => filters.isEmpty ? 'All transactions' : filters.join(', ');
 
   Future<void> _selectTypes() async {
@@ -88,10 +88,16 @@ class _HistoryPageState extends State<HistoryPage> {
 
   bool get _isTamil => widget.language == ProductNameLanguage.tamil;
   String _text(String english, String tamil) => _isTamil ? tamil : english;
-  bool _cash(Map<String, dynamic> data) => ['Add cash', 'Withdraw cash'].contains(data['kind']);
+  bool _transfer(Map<String, dynamic> data) =>
+      data['at'] is Timestamp && data['amount'] is num &&
+      (data['kind'] == 'handover' || data['kind'] == null) &&
+      data['type'] == null && data['recordType'] == null;
+  bool _cash(Map<String, dynamic> data) => _transfer(data) || ['Add cash', 'Withdraw cash'].contains(data['kind']);
+  final transferEntries = FirebaseFirestore.instance.collection('cashBook').doc('driver').collection('transfers').snapshots(includeMetadataChanges: true);
   final cashEntries = FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true);
 
   String _productName(Map<String, dynamic> data) {
+    if (_transfer(data)) return _label(data);
     if (_cash(data)) return '${data['reason'] ?? data['kind']}';
     final productId = data['productId']?.toString();
     for (final product in widget.products) {
@@ -106,10 +112,12 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   String _type(Map<String, dynamic> data) =>
-      '${data['kind'] ?? data['type'] ?? data['recordType'] ?? ''}'.trim().toLowerCase();
+      _transfer(data) ? ((data['amount'] as num) < 0 ? 'cash received from driver' : 'cash given to driver') : '${data['kind'] ?? data['type'] ?? data['recordType'] ?? ''}'.trim().toLowerCase();
 
   String _label(Map<String, dynamic> data) {
     switch (_type(data)) {
+      case 'cash given to driver': return 'Cash given to driver';
+      case 'cash received from driver': return 'Cash received from driver';
       case 'add cash': return 'Add cash';
       case 'withdraw cash': return 'Withdraw cash';
       case 'expense': return 'Expense';
@@ -132,6 +140,8 @@ class _HistoryPageState extends State<HistoryPage> {
   bool _matches(Map<String, dynamic> data) => filters.isEmpty || filters.any((type) => _matchesType(data, type));
 
   bool _matchesType(Map<String, dynamic> data, String type) => switch (type) {
+    'Cash given to driver' => _type(data) == 'cash given to driver',
+    'Cash received from driver' => _type(data) == 'cash received from driver',
     'Add cash' => _type(data) == 'add cash',
     'Withdraw cash' => _type(data) == 'withdraw cash',
     'Expenses' => _type(data) == 'expense',
@@ -150,6 +160,8 @@ class _HistoryPageState extends State<HistoryPage> {
 
   /// Compact movement labels: Buy, Sell, and Loss.
   String _movementCode(Map<String, dynamic> data) => switch (_type(data)) {
+    'cash given to driver' => 'G',
+    'cash received from driver' => 'H',
     'add cash' => 'A',
     'withdraw cash' => 'W',
     'expense' => 'E',
@@ -179,7 +191,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   double _price(Map<String, dynamic> data) =>
-      _cash(data) ? ((data['amount'] as num?) ?? 0) / 100 : ((data['unitPrice'] ?? data['buyPrice']) as num?)?.toDouble() ?? 0;
+      _cash(data) ? ((data['amount'] as num?) ?? 0).abs() / 100 : ((data['unitPrice'] ?? data['buyPrice']) as num?)?.toDouble() ?? 0;
 
   int _quantity(Map<String, dynamic> data) =>
       _cash(data) ? 1 : (data['quantity'] as num?)?.toInt() ?? 0;
@@ -203,7 +215,7 @@ class _HistoryPageState extends State<HistoryPage> {
           quantity * price,
           '${data['party'] ?? ''}',
           '${data['city'] ?? ''}',
-          _cash(data) ? (data['driverSource'] == true ? 'Driver cash' : 'Overall business cash') : '${data['note'] ?? ''}',
+          _transfer(data) ? 'Internal transfer; overall cash unchanged' : _cash(data) ? (data['driverSource'] == true ? 'Driver cash' : 'Overall business cash') : '${data['note'] ?? ''}',
         ];
       }),
     ];
@@ -324,13 +336,15 @@ class _HistoryPageState extends State<HistoryPage> {
 
   String _category(Map<String, dynamic> data) {
     final type = _type(data);
-    return const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'damage', 'stolen', 'adjustment', 'return'].contains(type) ? type : 'other';
+    return const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'cash given to driver', 'cash received from driver', 'damage', 'stolen', 'adjustment', 'return'].contains(type) ? type : 'other';
   }
 
   String _categoryTitle(String type) => switch (type) {
     'sale' => 'Sales',
     'purchase' => 'Purchases',
     'expense' => 'Expenses',
+    'cash given to driver' => 'Cash given to driver',
+    'cash received from driver' => 'Cash received from driver',
     'add cash' => 'Cash added',
     'withdraw cash' => 'Cash withdrawn',
     'damage' => 'Damage',
@@ -341,6 +355,9 @@ class _HistoryPageState extends State<HistoryPage> {
   };
 
   Widget _historyRow(Map<String, dynamic> data, int index) {
+    if (_transfer(data)) {
+      return ListTile(title: Text(_label(data)), subtitle: const Text('Internal transfer · Overall cash unchanged'), trailing: Text('Rs ${_price(data).toStringAsFixed(2)}'));
+    }
     if (_cash(data)) {
       final added = _type(data) == 'add cash';
       return ListTile(title: Text(_label(data)), subtitle: Text('${_productName(data)} · ${data['driverSource'] == true ? 'Driver cash' : 'Overall business cash'}'), trailing: Text('${added ? '+' : '-'} Rs ${_price(data).toStringAsFixed(2)}', style: TextStyle(color: added ? Colors.green : Theme.of(context).colorScheme.error)));
@@ -378,7 +395,8 @@ class _HistoryPageState extends State<HistoryPage> {
     stream: widget.controller.transactionsForRange(from, to),
     builder: (context, snapshot) {
       return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(stream: cashEntries, builder: (context, cash) {
-      final entries = [...?snapshot.data?.docs, ...?cash.data?.docs.where((doc) {
+      return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(stream: transferEntries, builder: (context, transfers) {
+      final entries = [...?snapshot.data?.docs, ...[...?cash.data?.docs, ...?transfers.data?.docs].where((doc) {
         final at = _when(doc.data());
         return _cash(doc.data()) && at != null && !at.isBefore(DateTime(from.year, from.month, from.day)) && at.isBefore(DateTime(to.year, to.month, to.day + 1));
       })]
@@ -455,6 +473,8 @@ class _HistoryPageState extends State<HistoryPage> {
                     ('Expenses', 'Expenses', 'E', Colors.red),
                     ('Add cash', 'Cash added', 'A', Colors.green),
                     ('Withdraw cash', 'Cash withdrawn', 'W', Colors.red),
+                    ('Cash given to driver', 'Cash given to driver', 'G', Colors.blue),
+                    ('Cash received from driver', 'Cash received from driver', 'H', Colors.blue),
                     ('Loss', 'Loss', 'L', Colors.deepOrange),
                     ('Adjustments', 'Adjustments', 'J', Colors.orange),
                     ('Returns', 'Returns', 'R', Colors.blue),
@@ -495,9 +515,11 @@ class _HistoryPageState extends State<HistoryPage> {
             ],
           ),
           const SizedBox(height: 14),
+          if (transfers.hasError) const Text('Unable to load cash transfers.'),
+          if (transfers.data?.metadata.isFromCache == true) const Text('Cash transfers may be offline.'),
           if (cash.hasError) const Text('Unable to load cash adjustments.'),
           if (cash.data?.metadata.isFromCache == true) const Text('Cash adjustments may be offline.'),
-          if (!snapshot.hasData || !cash.hasData) const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
+          if (!snapshot.hasData || !cash.hasData || !transfers.hasData) const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
           if (snapshot.hasError) Card(child: ListTile(leading: const Icon(Icons.error_outline), title: Text(_text('Unable to load history.', 'வரலாற்றை ஏற்ற முடியவில்லை.')))),
           if (snapshot.hasData && entries.isEmpty) Card(child: ListTile(leading: const Icon(Icons.history_outlined), title: Text(_text('No matching history', 'பொருந்தும் வரலாறு இல்லை')), subtitle: Text(_text('Try a different date range or category.', 'வேறு தேதி வரம்பு அல்லது வகையை முயற்சிக்கவும்.')))),
           ...byDate.entries.map((entry) => Card(
@@ -509,13 +531,13 @@ class _HistoryPageState extends State<HistoryPage> {
               subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${entry.value.length} ${_text('records', 'பதிவுகள்')}'),
                 Wrap(spacing: 10, runSpacing: 4, children: [
-                  for (final category in const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'damage', 'stolen', 'adjustment', 'return', 'other'])
+                  for (final category in const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'cash given to driver', 'cash received from driver', 'damage', 'stolen', 'adjustment', 'return', 'other'])
                     if (entry.value.any((doc) => _category(doc.data()) == category))
                       Text('${_categoryTitle(category)}: ${entry.value.where((doc) => _category(doc.data()) == category).fold<double>(0, (total, doc) => total + _quantity(doc.data()) * _price(doc.data())).toStringAsFixed(2)}'),
                 ]),
               ]),
               children: [
-                for (final category in const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'damage', 'stolen', 'adjustment', 'return', 'other'])
+                for (final category in const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'cash given to driver', 'cash received from driver', 'damage', 'stolen', 'adjustment', 'return', 'other'])
                   if (entry.value.any((doc) => _category(doc.data()) == category))
                     ExpansionTile(
                       key: PageStorageKey('history-${entry.key.toIso8601String()}-$category'),
@@ -535,6 +557,7 @@ class _HistoryPageState extends State<HistoryPage> {
           )),
         ],
       );
+      });
       });
     },
   );
