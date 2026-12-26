@@ -62,6 +62,15 @@ class _CashFlowPageState extends State<CashFlowPage> {
   late final manual = book.collection('entries').snapshots(includeMetadataChanges: true);
   late final transactions = widget.controller.transactions;
   String tab = 'Overview';
+
+  void selectTab(String name) {
+    setState(() {
+      tab = name;
+      page = 0;
+      expandedMovement = null;
+    });
+  }
+
   String cumulativeMode = 'Daily';
   String expenseQuery = '';
   DateTimeRange? range;
@@ -539,7 +548,54 @@ class _CashFlowPageState extends State<CashFlowPage> {
           ),
         ]),
         if(unavailable && !reporting) const Text('Cash tracking was not active during this period.'),
-        SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children:[for(final name in ['Overview','Transactions','History','Analytics','Expenses','Withdrawals','Cumulative']) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label:Text(name),selected:tab==name,onSelected:(_)=>setState((){tab=name;page=0;expandedMovement=null;})))])),
+        Row(
+          children: [
+            for (final name in ['Overview', 'Cumulative']) ...[
+              Expanded(
+                child: ChoiceChip(
+                  label: Center(child: Text(name, maxLines: 1)),
+                  showCheckmark: false,
+                  selected: tab == name,
+                  onSelected: (_) => selectTab(name),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Expanded(
+              child: PopupMenuButton<String>(
+                tooltip: 'More cash flow sections',
+                initialValue: tab,
+                onSelected: selectTab,
+                itemBuilder: (context) => [
+                  for (final name in ['Transactions', 'History', 'Analytics', 'Expenses', 'Withdrawals'])
+                    CheckedPopupMenuItem<String>(
+                      value: name,
+                      checked: tab == name,
+                      child: Text(name),
+                    ),
+                ],
+                child: Chip(
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          ['Overview', 'Cumulative'].contains(tab) ? 'More' : tab,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const Icon(Icons.arrow_drop_down, size: 18),
+                    ],
+                  ),
+                  backgroundColor: ['Overview', 'Cumulative'].contains(tab)
+                      ? null
+                      : Theme.of(context).colorScheme.secondaryContainer,
+                ),
+              ),
+            ),
+          ],
+        ),
         if(tab=='Withdrawals') ...[
           Card(child: Column(children: [metric('Total withdrawals', selected.where((e) => e.kind == 'Withdraw cash').fold<int>(0, (total, e) => total - e.amount)), metric('Driver cash withdrawals', records.data!.docs.where((doc) => doc.data()['driverSource'] == true && selected.any((e) => e.kind == 'Withdraw cash' && e.sourceId == doc.id)).fold<int>(0, (total, doc) => total + ((doc.data()['amount'] as num?)?.round() ?? 0)))])),
           for(final e in selected.reversed.where((e) => e.kind == 'Withdraw cash')) movementTile(e),
