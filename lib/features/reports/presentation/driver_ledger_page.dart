@@ -2,12 +2,13 @@ import '../../bills/presentation/daily_collection_summary.dart';
 import '../../../app_exports.dart';
 
 class DriverLedgerPage extends StatefulWidget {
-  const DriverLedgerPage({super.key, this.admin = false, this.overall, this.embedded = false, this.category, this.summaryOnly = false});
+  const DriverLedgerPage({super.key, this.admin = false, this.overall, this.embedded = false, this.category, this.summaryOnly = false, this.summaryDate});
   final bool admin;
   final int? overall;
   final bool embedded;
   final String? category;
   final bool summaryOnly;
+  final DateTime? summaryDate;
   @override
   State<DriverLedgerPage> createState() => _DriverLedgerPageState();
 }
@@ -55,8 +56,9 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           if (snapshot.hasError) return const Center(child: Text('Unable to load ledger'));
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final now = DateTime.now();
-          final start = DateTime(now.year, now.month, now.day);
-          final end = DateTime(now.year, now.month, now.day + 1);
+          final day = widget.summaryDate ?? now;
+          final start = DateTime(day.year, day.month, day.day);
+          final end = DateTime(day.year, day.month, day.day + 1);
           final rows = <({DateTime at, String label, int amount})>[];
           final beforeSetup = <({DateTime at, String label, int amount})>[];
           for (final doc in snapshot.data!.docs) {
@@ -150,7 +152,7 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           }
           rows.sort((a, b) => b.at.compareTo(a.at));
           final opening = rows.where((row) => row.at.isBefore(start)).fold<int>(initial.round(), (total, row) => total + row.amount);
-          final balance = rows.fold<int>(initial.round(), (total, row) => total + row.amount);
+          final balance = rows.where((row) => !widget.summaryOnly || row.at.isBefore(end)).fold<int>(initial.round(), (total, row) => total + row.amount);
           final todayRows = [...rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)), ...beforeSetup]..sort((a, b) => b.at.compareTo(a.at));
           final spent = todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total - row.amount);
           final received = todayRows.where((row) => row.amount > 0 && row.label != 'Cash received from Admin').fold<int>(0, (total, row) => total + row.amount);
@@ -200,6 +202,9 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
             ]);
           }
           if (widget.summaryOnly) {
+            if (!cutoff.toDate().isBefore(end)) {
+              return const Card(child: ListTile(title: Text('Driver cash history unavailable before initial setup')));
+            }
             final currentRows = rows.where((row) => !row.at.isBefore(start) && row.at.isBefore(end)).toList();
             int sum(String suffix) => currentRows.where((row) => row.label.endsWith(suffix)).fold<int>(0, (total, row) => total + row.amount);
             Widget line(String label, int value) => ListTile(dense: true, title: Text(label), trailing: Text(money(value), style: TextStyle(color: value < 0 ? Theme.of(context).colorScheme.error : null, fontWeight: FontWeight.bold)));
@@ -216,13 +221,13 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               Text(value, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: color)),
             ]);
             return Card(child: ExpansionTile(
-              title: const Text("Today's summary"),
+              title: Text(start.year == now.year && start.month == now.month && start.day == now.day ? "Today's summary" : 'Daily summary'),
               subtitle: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [Expanded(child: headline('Total sales', money(totalSales))), Expanded(child: headline('Orders', '$orders'))]),
                 const SizedBox(height: 12),
                 Row(children: [Expanded(child: headline('Paid sales', money(totalSales - due), Colors.green)), Expanded(child: headline('Pending credit', money(due), Colors.deepOrange))]),
                 const SizedBox(height: 12),
-                headline('Total deductions today', money(-currentRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount)), Theme.of(context).colorScheme.error),
+                headline('Total deductions', money(-currentRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount)), Theme.of(context).colorScheme.error),
                 const SizedBox(height: 12),
                 DecoratedBox(decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)), child: Padding(padding: const EdgeInsets.all(12), child: headline('Driver cash in hand (estimated)', money(balance), Theme.of(context).colorScheme.onPrimaryContainer))),
                 if (offline) const Text('Offline estimate; may be incomplete'),
@@ -238,9 +243,9 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               line('Cash returned to Admin', sum('Cash returned to Admin')),
               line('Total deductions', currentRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin').fold<int>(0, (total, row) => total + row.amount)),
               const Divider(),
-              line('Current estimated cash', balance),
+              line('Estimated cash at end of selected day', balance),
               if (beforeSetup.isNotEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Entries before initial setup are history only; calculation excludes them.')),
-              ExpansionTile(title: const Text('Today’s deduction details'), children: [
+              ExpansionTile(title: const Text('Deduction details'), children: [
                 for (final row in todayRows.where((row) => row.amount < 0 && row.label != 'Cash returned to Admin'))
                   ListTile(dense: true, title: Text(row.label), subtitle: Text(TimeOfDay.fromDateTime(row.at).format(context)), trailing: Text(money(row.amount), style: TextStyle(color: Theme.of(context).colorScheme.error))),
               ]),
