@@ -20,7 +20,53 @@ class HistoryPage extends StatefulWidget {
 class _HistoryPageState extends State<HistoryPage> {
   DateTime from = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime to = DateTime.now();
-  String filter = 'All';
+  Set<String> filters = {};
+  static const stockTypes = ['Purchases', 'Orders', 'Loss', 'Damage', 'Stolen', 'Adjustments', 'Returns'];
+  static const financialTypes = ['Expenses', 'Add cash', 'Withdraw cash'];
+  String get filter => filters.isEmpty ? 'All transactions' : filters.join(', ');
+
+  Future<void> _selectTypes() async {
+    final draft = {...filters};
+    final result = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, refresh) => FractionallySizedBox(
+          heightFactor: .85,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(children: [
+              Row(children: [
+                const Expanded(child: Text('Transaction types', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                TextButton(onPressed: () => refresh(draft.clear), child: const Text('Clear')),
+              ]),
+              Expanded(child: ListView(children: [
+                CheckboxListTile(title: const Text('All transactions'), value: draft.isEmpty, onChanged: (_) => refresh(draft.clear)),
+                for (final group in [('Stock transactions', stockTypes), ('Financial transactions', financialTypes)]) ...[
+                  const Divider(),
+                  Row(children: [
+                    Expanded(child: Text(group.$1)),
+                    TextButton(onPressed: () => refresh(() => draft.addAll(group.$2)), child: const Text('Select all')),
+                  ]),
+                  for (final type in group.$2)
+                    CheckboxListTile(title: Text(type), value: draft.contains(type), onChanged: (checked) => refresh(() {
+                      if (checked == true) { draft.add(type); } else { draft.remove(type); }
+                    })),
+                ],
+              ])),
+              SizedBox(width: double.infinity, child: FilledButton(
+                onPressed: () => Navigator.pop(sheetContext, draft),
+                child: Text(draft.isEmpty ? 'Apply all transactions' : 'Apply filters (${draft.length})'),
+              )),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() => filters = result);
+  }
   final search = TextEditingController();
   bool filtersOpen = true;
 
@@ -73,7 +119,9 @@ class _HistoryPageState extends State<HistoryPage> {
     }
   }
 
-  bool _matches(Map<String, dynamic> data) => switch (filter) {
+  bool _matches(Map<String, dynamic> data) => filters.isEmpty || filters.any((type) => _matchesType(data, type));
+
+  bool _matchesType(Map<String, dynamic> data, String type) => switch (type) {
     'Add cash' => _type(data) == 'add cash',
     'Withdraw cash' => _type(data) == 'withdraw cash',
     'Expenses' => _type(data) == 'expense',
@@ -353,7 +401,7 @@ class _HistoryPageState extends State<HistoryPage> {
                       final now = DateTime.now();
                       from = DateTime(now.year, now.month, 1);
                       to = now;
-                      filter = 'All';
+                      filters.clear();
                       search.clear();
                     }), child: Text(_text('Reset', 'மீட்டமை'))),
                     IconButton(tooltip: 'Toggle filters', onPressed: () => setState(() => filtersOpen = !filtersOpen), icon: Icon(filtersOpen ? Icons.expand_less : Icons.expand_more)),
@@ -366,14 +414,18 @@ class _HistoryPageState extends State<HistoryPage> {
                     const SizedBox(height: 10),
                     TextField(controller: search, onChanged: (_) => setState(() {}), decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: _text('Search product or reason', 'பொருள் அல்லது காரணம் தேடுக'), border: const OutlineInputBorder())),
                     const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(filter),
-                      initialValue: filter,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Transaction type', border: OutlineInputBorder()),
-                      items: [for (final value in ['All', 'Purchases', 'Orders', 'Expenses', 'Loss', 'Damage', 'Stolen', 'Adjustments', 'Returns', 'Add cash', 'Withdraw cash']) DropdownMenuItem(value: value, child: Text(value == 'All' ? 'All transactions' : value))],
-                      onChanged: (value) => setState(() => filter = value ?? 'All'),
+                    OutlinedButton(
+                      onPressed: _selectTypes,
+                      child: Row(children: [
+                        Expanded(child: Text(filters.isEmpty ? 'All transactions' : '${filters.length} types selected')),
+                        const Icon(Icons.expand_more),
+                      ]),
                     ),
+                    if (filters.isNotEmpty)
+                      Wrap(spacing: 6, runSpacing: 4, children: [
+                        for (final type in filters)
+                          InputChip(label: Text(type), onDeleted: () => setState(() => filters.remove(type))),
+                      ]),
                   ] else
                     Text('${_date(from)} – ${_date(to)} · $filter${search.text.isEmpty ? '' : ' · ${search.text}'}'),
                 ],
@@ -385,24 +437,31 @@ class _HistoryPageState extends State<HistoryPage> {
             children: [
               Text(_text('Summary', 'சுருக்கம்'), style: const TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: _metric(_text('Purchase', 'கொள்முதல்'), _sum(entries, 'B'), const Color(0xFF8B80EF))),
-                Expanded(child: _metric(_text('Sales', 'விற்பனை'), _sum(entries, 'S'), Colors.green)),
-              ]),
-              const SizedBox(height: 8),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: const Text('Financial summary'),
-                children: [
-                  Row(children: [Expanded(child: _metric('Cash added', _sum(entries, 'A'), Colors.green)), Expanded(child: _metric('Cash withdrawn', _sum(entries, 'W'), Colors.red))]),
-                  _metric('Expenses', _sum(entries, 'E'), Colors.red),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: _metric(_text('Loss', 'இழப்பு'), _sum(entries, 'L'), Colors.deepOrange)),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_text('Transactions', 'பதிவுகள்')), Text('${entries.length}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))])),
-              ]),
+              LayoutBuilder(builder: (context, constraints) {
+                final metrics = <Widget>[
+                  for (final item in [
+                    ('Purchases', 'Purchase', 'B', const Color(0xFF8B80EF)),
+                    ('Orders', 'Sales', 'S', Colors.green),
+                    ('Expenses', 'Expenses', 'E', Colors.red),
+                    ('Add cash', 'Cash added', 'A', Colors.green),
+                    ('Withdraw cash', 'Cash withdrawn', 'W', Colors.red),
+                    ('Loss', 'Loss', 'L', Colors.deepOrange),
+                    ('Adjustments', 'Adjustments', 'J', Colors.orange),
+                    ('Returns', 'Returns', 'R', Colors.blue),
+                  ])
+                    if (filters.isEmpty || filters.contains(item.$1) ||
+                        (item.$1 == 'Loss' && (filters.contains('Damage') || filters.contains('Stolen'))))
+                      _metric(item.$2, _sum(entries, item.$3), item.$4),
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_text('Transactions', 'பதிவுகள்')),
+                    Text('${entries.length}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  ]),
+                ];
+                return Wrap(spacing: 12, runSpacing: 12, children: [
+                  for (final metric in metrics)
+                    SizedBox(width: (constraints.maxWidth - 12) / 2, child: metric),
+                ]);
+              }),
             ],
           ))),
           const SizedBox(height: 14),
@@ -437,7 +496,14 @@ class _HistoryPageState extends State<HistoryPage> {
               key: PageStorageKey('transaction-history-${entry.key.toIso8601String()}'),
               initiallyExpanded: false,
               title: Text(_date(entry.key), style: const TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: Text('${entry.value.length} ${_text('records', 'பதிவுகள்')}'),
+              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${entry.value.length} ${_text('records', 'பதிவுகள்')}'),
+                Wrap(spacing: 10, runSpacing: 4, children: [
+                  for (final category in const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'damage', 'stolen', 'adjustment', 'return', 'other'])
+                    if (entry.value.any((doc) => _category(doc.data()) == category))
+                      Text('${_categoryTitle(category)}: ${entry.value.where((doc) => _category(doc.data()) == category).fold<double>(0, (total, doc) => total + _quantity(doc.data()) * _price(doc.data())).toStringAsFixed(2)}'),
+                ]),
+              ]),
               children: [
                 for (final category in const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'damage', 'stolen', 'adjustment', 'return', 'other'])
                   if (entry.value.any((doc) => _category(doc.data()) == category))
