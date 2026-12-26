@@ -1147,9 +1147,12 @@ class _BillsHistoryState extends State<BillsHistory> {
               ),
             ],
           ),
-          if (widget.showDailySummary && !widget.todayOnly) DailyCollectionSummary(controller: widget.controller, date: selectedDate, compact: widget.todayOnly, showOverall: !widget.readOnly, includeDeductions: true),
-          if (widget.showDailySummary && widget.todayOnly)
-            const DriverLedgerPage(embedded: true, summaryOnly: true),
+          if (widget.showDailySummary)
+            DriverLedgerPage(
+              embedded: true,
+              summaryOnly: true,
+              summaryDate: widget.todayOnly ? null : selectedDate,
+            ),
           const SizedBox(height: 10),
           if (!widget.readOnly) Row(
             children: [
