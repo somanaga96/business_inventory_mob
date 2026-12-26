@@ -74,6 +74,8 @@ class _CashFlowPageState extends State<CashFlowPage> {
   String cumulativeMode = 'Daily';
   String expenseQuery = '';
   DateTimeRange? range;
+  DateTimeRange? adjustmentRange;
+  String adjustmentFilter = 'All';
   bool busy = false;
   int page = 0;
   String? expandedMovement;
