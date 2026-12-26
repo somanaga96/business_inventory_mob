@@ -32,7 +32,11 @@ class _HistoryPageState extends State<HistoryPage> {
 
   bool get _isTamil => widget.language == ProductNameLanguage.tamil;
   String _text(String english, String tamil) => _isTamil ? tamil : english;
+  bool _cash(Map<String, dynamic> data) => ['Add cash', 'Withdraw cash'].contains(data['kind']);
+  final cashEntries = FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true);
+
   String _productName(Map<String, dynamic> data) {
+    if (_cash(data)) return '${data['reason'] ?? data['kind']}';
     final productId = data['productId']?.toString();
     for (final product in widget.products) {
       if (product.id == productId) return product.nameFor(widget.language);
@@ -41,15 +45,17 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   DateTime? _when(Map<String, dynamic> data) {
-    final value = data['transactionDate'] ?? data['createdAt'];
+    final value = _cash(data) ? data['at'] : data['transactionDate'] ?? data['createdAt'];
     return value is Timestamp ? value.toDate() : null;
   }
 
   String _type(Map<String, dynamic> data) =>
-      '${data['type'] ?? data['recordType'] ?? ''}'.trim().toLowerCase();
+      '${data['kind'] ?? data['type'] ?? data['recordType'] ?? ''}'.trim().toLowerCase();
 
   String _label(Map<String, dynamic> data) {
     switch (_type(data)) {
+      case 'add cash': return 'Add cash';
+      case 'withdraw cash': return 'Withdraw cash';
       case 'purchase':
         return 'Purchase';
       case 'sale':
@@ -66,6 +72,8 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   bool _matches(Map<String, dynamic> data) => switch (filter) {
+    'Add cash' => _type(data) == 'add cash',
+    'Withdraw cash' => _type(data) == 'withdraw cash',
     'Loss' => _movementCode(data) == 'L',
     'Purchases' => _type(data) == 'purchase',
     'Orders' => _type(data) == 'sale',
@@ -80,6 +88,8 @@ class _HistoryPageState extends State<HistoryPage> {
 
   /// Compact movement labels: Buy, Sell, and Loss.
   String _movementCode(Map<String, dynamic> data) => switch (_type(data)) {
+    'add cash' => 'A',
+    'withdraw cash' => 'W',
     'purchase' || 'return' => 'B',
     'sale' => 'S',
     'adjustment' => ((data['change'] as num?)?.toInt() ?? 0) >= 0 ? 'B' : 'L',
@@ -104,10 +114,10 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   double _price(Map<String, dynamic> data) =>
-      ((data['unitPrice'] ?? data['buyPrice']) as num?)?.toDouble() ?? 0;
+      _cash(data) ? ((data['amount'] as num?) ?? 0) / 100 : ((data['unitPrice'] ?? data['buyPrice']) as num?)?.toDouble() ?? 0;
 
   int _quantity(Map<String, dynamic> data) =>
-      (data['quantity'] as num?)?.toInt() ?? 0;
+      _cash(data) ? 1 : (data['quantity'] as num?)?.toInt() ?? 0;
 
   Future<void> _export(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> entries,
@@ -122,13 +132,13 @@ class _HistoryPageState extends State<HistoryPage> {
         return [
           date == null ? '' : _date(date),
           _label(data),
-          '${data['productName'] ?? ''}',
+          _productName(data),
           quantity,
           price,
           quantity * price,
           '${data['party'] ?? ''}',
           '${data['city'] ?? ''}',
-          '${data['note'] ?? ''}',
+          _cash(data) ? (data['driverSource'] == true ? 'Driver cash' : 'Overall business cash') : '${data['note'] ?? ''}',
         ];
       }),
     ];
@@ -248,6 +258,10 @@ class _HistoryPageState extends State<HistoryPage> {
   );
 
   Widget _historyRow(Map<String, dynamic> data, int index) {
+    if (_cash(data)) {
+      final added = _type(data) == 'add cash';
+      return ListTile(title: Text(_label(data)), subtitle: Text('${_productName(data)} · ${data['driverSource'] == true ? 'Driver cash' : 'Overall business cash'}'), trailing: Text('${added ? '+' : '-'} Rs ${_price(data).toStringAsFixed(2)}', style: TextStyle(color: added ? Colors.green : Theme.of(context).colorScheme.error)));
+    }
     final code = _type(data) == 'expense' ? 'E' : _movementCode(data);
     final qty = _quantity(data);
     final price = _price(data);
@@ -280,7 +294,11 @@ class _HistoryPageState extends State<HistoryPage> {
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
     stream: widget.controller.transactionsForRange(from, to),
     builder: (context, snapshot) {
-      final entries = (snapshot.data?.docs ?? [])
+      return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(stream: cashEntries, builder: (context, cash) {
+      final entries = [...?snapshot.data?.docs, ...?cash.data?.docs.where((doc) {
+        final at = _when(doc.data());
+        return _cash(doc.data()) && at != null && !at.isBefore(DateTime(from.year, from.month, from.day)) && at.isBefore(DateTime(to.year, to.month, to.day + 1));
+      })]
           .where((doc) => _matches(doc.data()) && _productName(doc.data()).toLowerCase().contains(search.text.trim().toLowerCase()))
           .toList()
         ..sort((a, b) => (_when(b.data()) ?? DateTime(0)).compareTo(_when(a.data()) ?? DateTime(0)));
@@ -321,10 +339,10 @@ class _HistoryPageState extends State<HistoryPage> {
                       OutlinedButton.icon(onPressed: () => _pickDate(false), icon: const Icon(Icons.calendar_today_outlined), label: Text('${_text('To', 'வரை')} ${_date(to)}')),
                     ]),
                     const SizedBox(height: 10),
-                    TextField(controller: search, onChanged: (_) => setState(() {}), decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: _text('Search product', 'பொருள் தேடுக'), border: const OutlineInputBorder())),
+                    TextField(controller: search, onChanged: (_) => setState(() {}), decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: _text('Search product or reason', 'பொருள் அல்லது காரணம் தேடுக'), border: const OutlineInputBorder())),
                     const SizedBox(height: 8),
                     Wrap(spacing: 6, runSpacing: 4, children: [
-                      for (final value in ['All', 'Purchases', 'Orders', 'Loss', 'Damage', 'Stolen', 'Adjustments'])
+                      for (final value in ['All', 'Purchases', 'Orders', 'Loss', 'Damage', 'Stolen', 'Adjustments', 'Add cash', 'Withdraw cash'])
                         ChoiceChip(label: Text(switch (value) { 'Purchases' => _text('Buy', 'வரவு'), 'Orders' => _text('Sale', 'விற்பனை'), 'Loss' => _text('Loss', 'இழப்பு'), _ => value }), selected: filter == value, onSelected: (_) => setState(() => filter = value)),
                     ]),
                   ] else
@@ -342,6 +360,8 @@ class _HistoryPageState extends State<HistoryPage> {
                 Expanded(child: _metric(_text('Purchase', 'கொள்முதல்'), _sum(entries, 'B'), const Color(0xFF8B80EF))),
                 Expanded(child: _metric(_text('Sales', 'விற்பனை'), _sum(entries, 'S'), Colors.green)),
               ]),
+              const SizedBox(height: 8),
+              Row(children: [Expanded(child: _metric('Cash added', _sum(entries, 'A'), Colors.green)), Expanded(child: _metric('Cash withdrawn', _sum(entries, 'W'), Colors.red))]),
               const SizedBox(height: 8),
               Row(children: [
                 Expanded(child: _metric(_text('Loss', 'இழப்பு'), _sum(entries, 'L'), Colors.deepOrange)),
@@ -370,7 +390,9 @@ class _HistoryPageState extends State<HistoryPage> {
             ],
           ),
           const SizedBox(height: 14),
-          if (!snapshot.hasData) const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
+          if (cash.hasError) const Text('Unable to load cash adjustments.'),
+          if (cash.data?.metadata.isFromCache == true) const Text('Cash adjustments may be offline.'),
+          if (!snapshot.hasData || !cash.hasData) const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())),
           if (snapshot.hasError) Card(child: ListTile(leading: const Icon(Icons.error_outline), title: Text(_text('Unable to load history.', 'வரலாற்றை ஏற்ற முடியவில்லை.')))),
           if (snapshot.hasData && entries.isEmpty) Card(child: ListTile(leading: const Icon(Icons.history_outlined), title: Text(_text('No matching history', 'பொருந்தும் வரலாறு இல்லை')), subtitle: Text(_text('Try a different date range or category.', 'வேறு தேதி வரம்பு அல்லது வகையை முயற்சிக்கவும்.')))),
           ...byDate.entries.map((entry) => Card(
@@ -399,6 +421,7 @@ class _HistoryPageState extends State<HistoryPage> {
           )),
         ],
       );
+      });
     },
   );
 }
