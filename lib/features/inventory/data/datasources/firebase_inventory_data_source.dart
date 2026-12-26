@@ -853,6 +853,8 @@ class FirebaseInventoryDataSource {
     required DateTime date,
     int? correctedSupplierInitialPaidPaise,
     int? expectedSupplierPaidPaise,
+    int? correctedDriverPaidPaise,
+    int? expectedDriverPaidPaise,
   }) async {
     if (quantity <= 0 || !unitPrice.isFinite || unitPrice < 0) {
       throw StateError('Invalid quantity or price.');
@@ -881,6 +883,14 @@ class FirebaseInventoryDataSource {
           throw StateError('Supplier payments changed. Reload first.');
         }
         final corrected = correctedSupplierInitialPaidPaise ?? initial;
+        final oldDriver = (data['driverPaidPaise'] as num?)?.round() ?? 0;
+        if (correctedDriverPaidPaise != null && expectedDriverPaidPaise != oldDriver) {
+          throw StateError('Payment allocation changed. Reload first.');
+        }
+        final nextDriver = correctedDriverPaidPaise ?? oldDriver;
+        if (nextDriver < 0 || nextDriver > (correctedSupplierInitialPaidPaise == null && data['supplierInitialPaidPaise'] == null ? total : corrected)) {
+          throw StateError('Driver payment cannot exceed initial payment.');
+        }
         if ((correctedSupplierInitialPaidPaise != null || data['supplierInitialPaidPaise'] != null) &&
             (corrected < 0 || corrected + later > total)) {
           throw StateError('Purchase total cannot be below recorded payments.');
@@ -915,6 +925,8 @@ class FirebaseInventoryDataSource {
         if (type == 'Purchase') 'purchaseAmountPaise': (quantity * unitPrice * 100).round(),
         if (type == 'Purchase' && correctedSupplierInitialPaidPaise != null)
           'supplierInitialPaidPaise': correctedSupplierInitialPaidPaise,
+        if (type == 'Purchase' && correctedDriverPaidPaise != null)
+          'driverPaidPaise': correctedDriverPaidPaise,
         'party': party,
         'city': city,
         'note': note,
