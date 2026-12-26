@@ -56,6 +56,8 @@ class _HistoryPageState extends State<HistoryPage> {
     switch (_type(data)) {
       case 'add cash': return 'Add cash';
       case 'withdraw cash': return 'Withdraw cash';
+      case 'expense': return 'Expense';
+      case 'return': return 'Stock return';
       case 'purchase':
         return 'Purchase';
       case 'sale':
@@ -74,6 +76,8 @@ class _HistoryPageState extends State<HistoryPage> {
   bool _matches(Map<String, dynamic> data) => switch (filter) {
     'Add cash' => _type(data) == 'add cash',
     'Withdraw cash' => _type(data) == 'withdraw cash',
+    'Expenses' => _type(data) == 'expense',
+    'Returns' => _type(data) == 'return',
     'Loss' => _movementCode(data) == 'L',
     'Purchases' => _type(data) == 'purchase',
     'Orders' => _type(data) == 'sale',
@@ -90,10 +94,13 @@ class _HistoryPageState extends State<HistoryPage> {
   String _movementCode(Map<String, dynamic> data) => switch (_type(data)) {
     'add cash' => 'A',
     'withdraw cash' => 'W',
-    'purchase' || 'return' => 'B',
+    'expense' => 'E',
+    'return' => 'R',
+    'purchase' => 'B',
     'sale' => 'S',
-    'adjustment' => ((data['change'] as num?)?.toInt() ?? 0) >= 0 ? 'B' : 'L',
-    _ => 'L',
+    'adjustment' => 'J',
+    'damage' || 'stolen' => 'L',
+    _ => 'O',
   };
 
   Future<void> _pickDate(bool isFrom) async {
@@ -257,6 +264,24 @@ class _HistoryPageState extends State<HistoryPage> {
     children: [Text(label), Text(value.toStringAsFixed(2), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color))],
   );
 
+  String _category(Map<String, dynamic> data) {
+    final type = _type(data);
+    return const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'damage', 'stolen', 'adjustment', 'return'].contains(type) ? type : 'other';
+  }
+
+  String _categoryTitle(String type) => switch (type) {
+    'sale' => 'Sales',
+    'purchase' => 'Purchases',
+    'expense' => 'Expenses',
+    'add cash' => 'Cash added',
+    'withdraw cash' => 'Cash withdrawn',
+    'damage' => 'Damage',
+    'stolen' => 'Stolen',
+    'adjustment' => 'Stock adjustments',
+    'return' => 'Stock returns',
+    _ => 'Other records',
+  };
+
   Widget _historyRow(Map<String, dynamic> data, int index) {
     if (_cash(data)) {
       final added = _type(data) == 'add cash';
@@ -299,7 +324,7 @@ class _HistoryPageState extends State<HistoryPage> {
         final at = _when(doc.data());
         return _cash(doc.data()) && at != null && !at.isBefore(DateTime(from.year, from.month, from.day)) && at.isBefore(DateTime(to.year, to.month, to.day + 1));
       })]
-          .where((doc) => _matches(doc.data()) && _productName(doc.data()).toLowerCase().contains(search.text.trim().toLowerCase()))
+          .where((doc) => _matches(doc.data()) && '${_productName(doc.data())} ${doc.data()['party'] ?? ''} ${doc.data()['note'] ?? ''}'.toLowerCase().contains(search.text.trim().toLowerCase()))
           .toList()
         ..sort((a, b) => (_when(b.data()) ?? DateTime(0)).compareTo(_when(a.data()) ?? DateTime(0)));
       final byDate = <DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
@@ -313,7 +338,7 @@ class _HistoryPageState extends State<HistoryPage> {
         children: [
           Text(_text('History', 'வரலாறு'), style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          Text(_text('Purchases, orders, damage, and stolen stock in one place.', 'கொள்முதல், ஆர்டர்கள், சேதம் மற்றும் திருடப்பட்ட இருப்புகள் ஒரே இடத்தில்.')),
+          const Text('Stock and financial transactions'),
           const SizedBox(height: 12),
           Card(
             child: Padding(
@@ -341,10 +366,14 @@ class _HistoryPageState extends State<HistoryPage> {
                     const SizedBox(height: 10),
                     TextField(controller: search, onChanged: (_) => setState(() {}), decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: _text('Search product or reason', 'பொருள் அல்லது காரணம் தேடுக'), border: const OutlineInputBorder())),
                     const SizedBox(height: 8),
-                    Wrap(spacing: 6, runSpacing: 4, children: [
-                      for (final value in ['All', 'Purchases', 'Orders', 'Loss', 'Damage', 'Stolen', 'Adjustments', 'Add cash', 'Withdraw cash'])
-                        ChoiceChip(label: Text(switch (value) { 'Purchases' => _text('Buy', 'வரவு'), 'Orders' => _text('Sale', 'விற்பனை'), 'Loss' => _text('Loss', 'இழப்பு'), _ => value }), selected: filter == value, onSelected: (_) => setState(() => filter = value)),
-                    ]),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(filter),
+                      initialValue: filter,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Transaction type', border: OutlineInputBorder()),
+                      items: [for (final value in ['All', 'Purchases', 'Orders', 'Expenses', 'Loss', 'Damage', 'Stolen', 'Adjustments', 'Returns', 'Add cash', 'Withdraw cash']) DropdownMenuItem(value: value, child: Text(value == 'All' ? 'All transactions' : value))],
+                      onChanged: (value) => setState(() => filter = value ?? 'All'),
+                    ),
                   ] else
                     Text('${_date(from)} – ${_date(to)} · $filter${search.text.isEmpty ? '' : ' · ${search.text}'}'),
                 ],
@@ -361,7 +390,14 @@ class _HistoryPageState extends State<HistoryPage> {
                 Expanded(child: _metric(_text('Sales', 'விற்பனை'), _sum(entries, 'S'), Colors.green)),
               ]),
               const SizedBox(height: 8),
-              Row(children: [Expanded(child: _metric('Cash added', _sum(entries, 'A'), Colors.green)), Expanded(child: _metric('Cash withdrawn', _sum(entries, 'W'), Colors.red))]),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Financial summary'),
+                children: [
+                  Row(children: [Expanded(child: _metric('Cash added', _sum(entries, 'A'), Colors.green)), Expanded(child: _metric('Cash withdrawn', _sum(entries, 'W'), Colors.red))]),
+                  _metric('Expenses', _sum(entries, 'E'), Colors.red),
+                ],
+              ),
               const SizedBox(height: 8),
               Row(children: [
                 Expanded(child: _metric(_text('Loss', 'இழப்பு'), _sum(entries, 'L'), Colors.deepOrange)),
@@ -403,19 +439,21 @@ class _HistoryPageState extends State<HistoryPage> {
               title: Text(_date(entry.key), style: const TextStyle(fontWeight: FontWeight.w800)),
               subtitle: Text('${entry.value.length} ${_text('records', 'பதிவுகள்')}'),
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Wrap(spacing: 12, runSpacing: 6, children: [
-                    Text('${_text('Buy', 'வரவு')}: ${_sum(entry.value, 'B').toStringAsFixed(2)}'),
-                    Text('${_text('Sale', 'விற்பனை')}: ${_sum(entry.value, 'S').toStringAsFixed(2)}'),
-                    Text('${_text('Loss', 'இழப்பு')}: ${_sum(entry.value, 'L').toStringAsFixed(2)}'),
-                  ]),
-                ),
-                Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
-                  for (var i = 0; i < entry.value.length; i++) ...[
-                    _historyRow(entry.value[i].data(), i + 1),
-                  ],
-                ])),
+                for (final category in const ['sale', 'purchase', 'expense', 'add cash', 'withdraw cash', 'damage', 'stolen', 'adjustment', 'return', 'other'])
+                  if (entry.value.any((doc) => _category(doc.data()) == category))
+                    ExpansionTile(
+                      key: PageStorageKey('history-${entry.key.toIso8601String()}-$category'),
+                      title: Text(_categoryTitle(category)),
+                      subtitle: Text('${entry.value.where((doc) => _category(doc.data()) == category).length} records'),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(entry.value.where((doc) => _category(doc.data()) == category).fold<double>(0, (total, doc) => total + _quantity(doc.data()) * _price(doc.data())).toStringAsFixed(2)),
+                        const Icon(Icons.expand_more),
+                      ]),
+                      children: [
+                        for (final (index, doc) in entry.value.where((doc) => _category(doc.data()) == category).indexed)
+                          _historyRow(doc.data(), index + 1),
+                      ],
+                    ),
               ],
             ),
           )),
