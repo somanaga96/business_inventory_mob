@@ -40,6 +40,7 @@ class _HistoryPageState extends State<HistoryPage> {
               Row(children: [
                 const Expanded(child: Text('Transaction types', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
                 TextButton(onPressed: () => refresh(draft.clear), child: const Text('Clear')),
+                IconButton(tooltip: 'Cancel', onPressed: () => Navigator.pop(sheetContext), icon: const Icon(Icons.close)),
               ]),
               Expanded(child: ListView(children: [
                 CheckboxListTile(title: const Text('All transactions'), value: draft.isEmpty, onChanged: (_) => refresh(draft.clear)),
@@ -47,7 +48,16 @@ class _HistoryPageState extends State<HistoryPage> {
                   const Divider(),
                   Row(children: [
                     Expanded(child: Text(group.$1)),
-                    TextButton(onPressed: () => refresh(() => draft.addAll(group.$2)), child: const Text('Select all')),
+                    TextButton(
+                      onPressed: () => refresh(() {
+                        if (group.$2.every(draft.contains)) {
+                          draft.removeAll(group.$2);
+                        } else {
+                          draft.addAll(group.$2);
+                        }
+                      }),
+                      child: Text(group.$2.every(draft.contains) ? 'Deselect all' : 'Select all'),
+                    ),
                   ]),
                   for (final type in group.$2)
                     CheckboxListTile(title: Text(type), value: draft.contains(type), onChanged: (checked) => refresh(() {
@@ -55,10 +65,10 @@ class _HistoryPageState extends State<HistoryPage> {
                     })),
                 ],
               ])),
-              SizedBox(width: double.infinity, child: FilledButton(
+              SafeArea(top: false, child: SizedBox(width: double.infinity, child: FilledButton(
                 onPressed: () => Navigator.pop(sheetContext, draft),
                 child: Text(draft.isEmpty ? 'Apply all transactions' : 'Apply filters (${draft.length})'),
-              )),
+              ))),
             ]),
           ),
         ),
