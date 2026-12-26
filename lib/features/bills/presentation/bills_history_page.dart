@@ -1069,6 +1069,79 @@ class _BillsHistoryState extends State<BillsHistory> {
       ),
     ),
   );
+  Widget oldCreditCollections() => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: FirebaseFirestore.instance.collection('transactions').snapshots(includeMetadataChanges: true),
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return const Text('Could not load credit collections.');
+      }
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final receipts = <({String customer, String city, String bill, DateTime date, DateTime orderDate, int paise})>[];
+      for (final doc in snapshot.data!.docs) {
+        final data = doc.data();
+        if (data['type'] != 'Sale') continue;
+        final raw = data['transactionDate'] ?? data['createdAt'];
+        if (raw is! Timestamp) continue;
+        final orderDate = raw.toDate();
+        if (!orderDate.isBefore(DateTime(selectedDate.year, selectedDate.month, selectedDate.day))) continue;
+        final payments = data['creditPayments'];
+        if (payments is! List) continue;
+        for (final payment in payments) {
+          if (payment is! Map || payment['driverCollected'] != true) continue;
+          final date = payment['date'];
+          final amount = payment['amount'];
+          if (date is! Timestamp || amount is! num || !sameDay(date.toDate(), selectedDate)) continue;
+          receipts.add((
+            customer: '${data['party'] ?? 'Customer'}',
+            city: '${data['city'] ?? ''}',
+            bill: '${data['note'] ?? ''}',
+            date: date.toDate(),
+            orderDate: orderDate,
+            paise: (amount * 100).round(),
+          ));
+        }
+      }
+      receipts.sort((a, b) => b.date.compareTo(a.date));
+      final grouped = <String, ({String customer, String city, String bill, DateTime date, DateTime orderDate, int paise})>{};
+      for (final receipt in receipts) {
+        final key = '${receipt.bill}|${receipt.customer}|${receipt.city}|${receipt.date.microsecondsSinceEpoch}';
+        final previous = grouped[key];
+        grouped[key] = (
+          customer: receipt.customer,
+          city: receipt.city,
+          bill: receipt.bill,
+          date: receipt.date,
+          orderDate: receipt.orderDate,
+          paise: receipt.paise + (previous?.paise ?? 0),
+        );
+      }
+      final total = receipts.fold<int>(0, (runningTotal, receipt) => runningTotal + receipt.paise);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Card(child: ListTile(
+            title: const Text('Old credit collected by driver'),
+            subtitle: Text('${grouped.length} collection(s)'),
+            trailing: Text('Rs ${(total / 100).toStringAsFixed(2)}', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
+          )),
+          if (snapshot.data!.metadata.isFromCache)
+            const Text('Offline estimate; collections may be incomplete.'),
+          if (grouped.isEmpty)
+            const Card(child: ListTile(title: Text('No old credit collections for this date'))),
+          for (final receipt in grouped.values)
+            Card(child: ListTile(
+              title: Text(receipt.customer),
+              subtitle: Text('${receipt.city}\nBill: ${receipt.bill}\nOrder: ${dateLabel(receipt.orderDate)} · Collected: ${_timeLabel(receipt.date)}'),
+              isThreeLine: true,
+              trailing: Text('Rs ${(receipt.paise / 100).toStringAsFixed(2)}', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
+            )),
+        ],
+      );
+    },
+  );
+
   @override
   Widget build(
     BuildContext context,
@@ -1174,15 +1247,16 @@ class _BillsHistoryState extends State<BillsHistory> {
           ),
           const SizedBox(height: 14),
           if (!widget.showDailySummary) Text('Sales Rs ${dailySales.toStringAsFixed(2)} · ${grouped.length} orders'),
-          const Text('Completed orders', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          Text(paymentFilter == 'Old credit' ? 'Credit collections' : 'Completed orders', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           Wrap(spacing: 8, children: [
-            for (final filter in ['All', 'Paid', 'Credit'])
+            for (final filter in ['All', 'Paid', 'Credit', 'Old credit'])
               ChoiceChip(label: Text(filter), selected: paymentFilter == filter, onSelected: (_) => setState(() => paymentFilter = filter)),
           ]),
           const SizedBox(height: 8),
-          if (!snapshot.hasData)
+          if (paymentFilter == 'Old credit') oldCreditCollections(),
+          if (paymentFilter != 'Old credit' && !snapshot.hasData)
             const Center(child: CircularProgressIndicator()),
-          if (snapshot.hasData && grouped.isEmpty)
+          if (paymentFilter != 'Old credit' && snapshot.hasData && grouped.isEmpty)
             const Card(
               child: ListTile(
                 leading: Icon(Icons.receipt_long_outlined),
@@ -1190,7 +1264,7 @@ class _BillsHistoryState extends State<BillsHistory> {
                 subtitle: Text('Completed orders will appear here.'),
               ),
             ),
-          ...grouped.entries.where((entry) => paymentFilter == 'All' || (paymentFilter == 'Credit' ? entry.value.any((doc) => saleDue(doc.data()) > .005) : !entry.value.any((doc) => saleDue(doc.data()) > .005))).map((entry) {
+          ...grouped.entries.where((entry) => paymentFilter != 'Old credit' && (paymentFilter == 'All' || (paymentFilter == 'Credit' ? entry.value.any((doc) => saleDue(doc.data()) > .005) : !entry.value.any((doc) => saleDue(doc.data()) > .005)))).map((entry) {
             final docs = entry.value;
             final firstData = docs.first.data();
             final customerName = '${firstData['party'] ?? ''}'.trim();
