@@ -133,13 +133,26 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
             final withdrawals = sum('Withdraw cash');
             final deductions = purchases + expenses + withdrawals;
             final error = Theme.of(context).colorScheme.error;
-            return summary(deductions: deductions, net: collected + deductions,
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance.collection('cashBook').doc('driver').collection('transfers').snapshots(includeMetadataChanges: true),
+              builder: (context, transfers) {
+                final handovers = (transfers.data?.docs ?? []).where((doc) {
+                  final data = doc.data();
+                  final at = data['at'];
+                  final amount = data['amount'];
+                  return at is Timestamp && sameDay(at.toDate(), date) && amount is num && amount < 0;
+                }).toList();
+                final returned = handovers.fold<int>(0, (total, doc) => total - (doc.data()['amount'] as num).round());
+                return summary(deductions: deductions, net: collected + deductions,
               warning: result.incomplete || snapshot.data!.metadata.isFromCache || manual.data!.metadata.isFromCache ? 'Estimate: offline or incomplete payment data.' : null,
               extra: [
                 const Divider(),
                 metric('Purchase payments (including supplier repayments)', money(purchases / 100), error),
                 metric('Business expenses', money(expenses / 100), error),
                 metric('Own withdrawals', money(withdrawals / 100), error),
+                if (transfers.hasData) metric('Cash returned by driver (internal transfer)', money(returned / 100)),
+                if (!transfers.hasData || transfers.hasError) const Text('Driver handover data unavailable.'),
+                if (returned > 0) const Text('Cash returned by driver does not reduce overall business cash.', style: TextStyle(fontSize: 12)),
                 metric('Total deductions', money(deductions / 100), error),
                 metric('Net collection on date', money((collected + deductions) / 100)),
                 ExpansionTile(title: const Text('Deduction details'), children: [
@@ -147,6 +160,8 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
                     ListTile(dense: true, title: Text(e.label), subtitle: Text(e.kind), trailing: Text(money(e.amount / 100), style: TextStyle(color: error))),
                 ]),
               ],
+                );
+              },
             );
           },
         );
