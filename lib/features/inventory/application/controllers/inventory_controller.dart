@@ -196,6 +196,8 @@ class InventoryController {
     required DateTime date,
     int? correctedSupplierInitialPaidPaise,
     int? expectedSupplierPaidPaise,
+    int? correctedDriverPaidPaise,
+    int? expectedDriverPaidPaise,
   }) => _dataSource.updateStockMovement(
     transactionId: transactionId,
     productId: productId,
@@ -209,6 +211,8 @@ class InventoryController {
     date: date,
     correctedSupplierInitialPaidPaise: correctedSupplierInitialPaidPaise,
     expectedSupplierPaidPaise: expectedSupplierPaidPaise,
+    correctedDriverPaidPaise: correctedDriverPaidPaise,
+    expectedDriverPaidPaise: expectedDriverPaidPaise,
   );
 
   Future<void> deleteStockMovement({
