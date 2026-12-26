@@ -88,17 +88,24 @@ class _CashFlowPageState extends State<CashFlowPage> {
   Future<void> input(String kind, {int expected = 0}) async {
     String amount = '', reason = '';
     var driverSource = false;
-    final result = await showDialog<({int amount,String reason,bool driverSource})>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
+    var withdrawalDate = DateTime.now();
+    final trackingStart = kind == 'Withdraw cash' ? time((await book.get()).data()?['start']) : null;
+    if (!mounted) return;
+    final result = await showDialog<({int amount,String reason,bool driverSource,DateTime at})>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
       final n=double.tryParse(amount);
       final valid=n!=null && n.isFinite && n>=0 && n<=1000000000 && (kind=='Opening'||kind=='Verification'||(n>0&&reason.trim().isNotEmpty));
       return AlertDialog(title:Text(kind),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
         if(kind=='Withdraw cash') RadioGroup<bool>(groupValue: driverSource, onChanged: (v) { if(v != null) refresh(() => driverSource = v); }, child: const Column(children: [RadioListTile(value: false, title: Text('Overall business cash')), RadioListTile(value: true, title: Text('Driver cash'))])),
+        if(kind=='Withdraw cash') TextButton.icon(onPressed: () async {
+          final picked = await showDatePicker(context: ctx, initialDate: withdrawalDate, firstDate: day(trackingStart ?? DateTime(2020)), lastDate: DateTime.now());
+          if (picked != null) refresh(() => withdrawalDate = picked);
+        }, icon: const Icon(Icons.calendar_today_outlined), label: Text('Withdrawal date: ${date(withdrawalDate)}')),
         if(kind=='Opening') const Text('Count your cash now. Only later transactions will be included.'),
         if(kind=='Verification') Text('Calculated: ${money(expected)}. Verification does not change the balance.'),
         TextField(keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount (Rs)'),onChanged:(v)=>refresh(()=>amount=v)),
         TextField(decoration:const InputDecoration(labelText:'Reason / notes'),onChanged:(v)=>refresh(()=>reason=v)),
       if(kind=='Withdraw cash') Text(driverSource ? 'Deducts from overall business and driver cash.' : 'Deducts from overall business only.'),
-      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:valid?()=>Navigator.pop(ctx,(amount:cents(n),reason:reason.trim(),driverSource:driverSource)):null,child:const Text('Save'))]);
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:valid?()=>Navigator.pop(ctx,(amount:cents(n),reason:reason.trim(),driverSource:driverSource,at:withdrawalDate)):null,child:const Text('Save'))]);
     }));
     if(result==null||!mounted||busy)return;
     setState(()=>busy=true);
@@ -109,7 +116,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           tx.set(book,{'opening':result.amount,'start':FieldValue.serverTimestamp(),'note':result.reason});
         });
       }else{
-        await book.collection('entries').add({'kind':kind,'amount':result.amount,'reason':result.reason,if(kind=='Withdraw cash')'driverSource':result.driverSource,'at':FieldValue.serverTimestamp(),if(kind=='Verification')'expected':expected});
+        await book.collection('entries').add({'kind':kind,'amount':result.amount,'reason':result.reason,if(kind=='Withdraw cash')'driverSource':result.driverSource,'at':kind=='Withdraw cash' && day(result.at)!=day(DateTime.now()) ? Timestamp.fromDate(DateTime(result.at.year,result.at.month,result.at.day,23,59,59)) : FieldValue.serverTimestamp(),if(kind=='Withdraw cash')'createdAt':FieldValue.serverTimestamp(),if(kind=='Verification')'expected':expected});
       }
     }catch(error){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is FirebaseException ? 'Unable to save cash record: ${error.code}' : error is StateError ? 'Cash book already initialized. Reopen Cash Flow.' : 'Unable to save cash record')));
@@ -127,6 +134,9 @@ class _CashFlowPageState extends State<CashFlowPage> {
     if (!mounted) return;
     var driverSource = original.data()?['driverSource'] == true;
     final originalSource = driverSource;
+    var withdrawalDate = e.at;
+    final trackingStart = e.kind == 'Withdraw cash' ? time((await book.get()).data()?['start']) : null;
+    if (!mounted) return;
     final amount = TextEditingController(text: (e.amount.abs() / 100).toStringAsFixed(2));
     final reason = TextEditingController(text: e.label);
     final confirmed = await showDialog<bool>(
@@ -138,6 +148,10 @@ class _CashFlowPageState extends State<CashFlowPage> {
             : Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(e.kind),
                 if(e.kind == 'Withdraw cash') RadioGroup<bool>(groupValue: driverSource, onChanged: (v) { if(v != null) refresh(() => driverSource = v); }, child: const Column(children: [RadioListTile(value: false, title: Text('Overall business cash')), RadioListTile(value: true, title: Text('Driver cash'))])),
+                if(e.kind == 'Withdraw cash') TextButton.icon(onPressed: () async {
+                  final picked = await showDatePicker(context: ctx, initialDate: withdrawalDate, firstDate: day(trackingStart ?? DateTime(2020)), lastDate: DateTime.now());
+                  if (picked != null) refresh(() => withdrawalDate = picked);
+                }, icon: const Icon(Icons.calendar_today_outlined), label: Text('Withdrawal date: ${date(withdrawalDate)}')),
                 TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (Rs)')),
                 TextField(controller: reason, decoration: const InputDecoration(labelText: 'Description')),
               ]),
@@ -164,7 +178,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
         if (data == null) throw StateError('Transaction no longer exists.');
         if (isExpense) {
           if (data['type'] != 'Expense' || _cashCents(((data['quantity'] as num?) ?? 0) * ((data['unitPrice'] as num?) ?? 0)) != e.amount.abs()) throw StateError('Expense changed. Reload first.');
-        } else if (data['kind'] != e.kind || data['amount'] != e.amount.abs() || (data['driverSource'] == true) != originalSource) {
+        } else if (data['kind'] != e.kind || data['amount'] != e.amount.abs() || (data['driverSource'] == true) != originalSource || data['at'] != original.data()?['at']) {
           throw StateError('Cash record changed. Reload first.');
         }
         if (remove) {
@@ -172,7 +186,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
         } else {
           tx.update(ref, isExpense
               ? {'productName': description, 'quantity': 1, 'unitPrice': cents(value!) / 100, 'updatedAt': FieldValue.serverTimestamp()}
-              : {'reason': description, 'amount': cents(value!), if(e.kind == 'Withdraw cash') 'driverSource': driverSource, 'updatedAt': FieldValue.serverTimestamp()});
+              : {'reason': description, 'amount': cents(value!), if(e.kind == 'Withdraw cash') 'driverSource': driverSource, if(e.kind == 'Withdraw cash' && day(withdrawalDate) != day(e.at)) 'at': Timestamp.fromDate(day(withdrawalDate) == day(DateTime.now()) ? DateTime.now() : DateTime(withdrawalDate.year, withdrawalDate.month, withdrawalDate.day, 23, 59, 59)), 'updatedAt': FieldValue.serverTimestamp()});
         }
       });
       if (mounted) setState(() => expandedMovement = null);
