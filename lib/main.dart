@@ -948,6 +948,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                 tab == 5 ||
                 tab == 8 ||
                 tab == 9 ||
+                tab == 10 ||
                 tab == 11 ||
                 tab == 12 ||
                 tab == 13 ||
