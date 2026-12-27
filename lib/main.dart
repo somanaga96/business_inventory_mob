@@ -745,7 +745,7 @@ class _InventoryHomeState extends State<InventoryHome> {
         CashFlowPage(controller: controller),
         const DailyReconciliationPage(admin: true),
         const _UserAccessPage(),
-        const SupplierDebtPage(),
+        SupplierDebtPage(controller: controller),
       ];
       return Scaffold(
         appBar: AppBar(
