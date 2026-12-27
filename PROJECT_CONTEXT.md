@@ -319,3 +319,8 @@ Keep the original pending queue above current. For every change record date, fea
 ## Phase 1B — shared session query cache
 - InventoryController shares identical controller queries and replays latest snapshots to new subscribers. Idle listeners expire after two minutes; logout disposes all session listeners. Existing SDK disk persistence and product catalogue cache retained; no new persistent financial store or schema changes.
 - Direct Firestore queries in cash/credit/driver screens are not yet centralized; later phases must address them. Server verification and mutation transactions unchanged. Reconnect reads remain possible. Strict analysis and device validation pending.
+
+## Phase 2 — report query optimization
+- Product Report queries only selected productId, retaining all its movements for historical opening stock. Inventory History queries transactionDate from selected day onward (no upper bound, preserving reversal of future-dated movements). Legacy documents missing transactionDate require verification before release.
+- Combined History cash entries and driver transfers query selected date range on at, retaining stable streams for local filters. No new composite indexes or production writes.
+- BI retains shared full-history stream because all-time dues, historical payments, follow-up statistics and first record depend on it. Server pagination and BI aggregates deferred pending safe financial design; existing UI pagination retained. Phase 1B analysis #132 passed; Phase 2 strict analysis/device validation pending.
