@@ -2,7 +2,8 @@ import '../../bills/presentation/daily_collection_summary.dart';
 import '../../../app_exports.dart';
 
 class DriverLedgerPage extends StatefulWidget {
-  const DriverLedgerPage({super.key, this.admin = false, this.overall, this.embedded = false, this.category, this.summaryOnly = false, this.summaryDate});
+  const DriverLedgerPage({super.key, this.admin = false, this.overall, this.embedded = false, this.category, this.summaryOnly = false, this.summaryDate, this.controller});
+  final InventoryController? controller;
   final bool admin;
   final int? overall;
   final bool embedded;
@@ -14,15 +15,22 @@ class DriverLedgerPage extends StatefulWidget {
 }
 
 class _DriverLedgerPageState extends State<DriverLedgerPage> {
+  final account = FirebaseFirestore.instance.collection('cashBook').doc('driver');
+  Stream<QuerySnapshot<Map<String, dynamic>>> _watch(CollectionReference<Map<String, dynamic>> ref) =>
+      widget.controller?.financialCollection(ref) ?? ref.snapshots(includeMetadataChanges: true);
+  late final configStream = widget.controller?.financialDocument(account) ?? account.snapshots(includeMetadataChanges: true);
+  late final transferStream = _watch(account.collection('transfers'));
+  late final settlementStream = _watch(FirebaseFirestore.instance.collection('cashSettlements'));
+  late final withdrawalStream = _watch(FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries'));
+  late final transactionStream = _watch(FirebaseFirestore.instance.collection('transactions'));
   String filter = 'All';
   bool get admin => widget.admin;
   String money(int value) => 'Rs ${(value / 100).toStringAsFixed(2)}';
 
   @override
   Widget build(BuildContext context) {
-    final account = FirebaseFirestore.instance.collection('cashBook').doc('driver');
     final content = StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: account.snapshots(includeMetadataChanges: true),
+      stream: configStream,
       builder: (context, config) {
         if (config.hasError) return const Text('Driver account unavailable');
         if (!config.hasData) return const CircularProgressIndicator();
@@ -36,22 +44,22 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
           ]);
         }
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: account.collection('transfers').snapshots(includeMetadataChanges: true),
+          stream: transferStream,
           builder: (context, transfers) {
             if (transfers.hasError) return const Text('Transfers unavailable');
             if (!transfers.hasData) return const CircularProgressIndicator();
             return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance.collection('cashSettlements').snapshots(includeMetadataChanges: true),
+              stream: settlementStream,
               builder: (context, settlements) {
                 if (settlements.hasError) return const Text('Settlements unavailable');
                 if (!settlements.hasData) return const CircularProgressIndicator();
                 return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true),
+                  stream: withdrawalStream,
                   builder: (context, withdrawals) {
                     if (withdrawals.hasError) return const Text('Withdrawals unavailable');
                     if (!withdrawals.hasData) return const CircularProgressIndicator();
                     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('transactions').snapshots(includeMetadataChanges: true),
+        stream: transactionStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) return const Center(child: Text('Unable to load ledger'));
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
