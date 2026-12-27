@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../core/services/firestore_diagnostics.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -6,20 +7,21 @@ import '../../domain/models/product.dart';
 import '../../data/datasources/firebase_inventory_data_source.dart';
 
 class InventoryController {
-  InventoryController({FirebaseInventoryDataSource? dataSource})
-    : _injectedDataSource = dataSource;
+  InventoryController({FirebaseInventoryDataSource? dataSource, String role = 'unknown'})
+    : diagnostics = FirestoreDiagnostics(role), _injectedDataSource = dataSource;
+  final FirestoreDiagnostics diagnostics;
   final FirebaseInventoryDataSource? _injectedDataSource;
   late final FirebaseInventoryDataSource _dataSource =
-      _injectedDataSource ?? FirebaseInventoryDataSource();
+      _injectedDataSource ?? FirebaseInventoryDataSource(diagnostics: diagnostics);
 
   final _queries = <String, SessionReplay<QuerySnapshot<Map<String, dynamic>>>>{};
-  late final _products = SessionReplay<List<Product>>(_dataSource.watchProducts);
+  late final _products = SessionReplay<List<Product>>(_dataSource.watchProducts, onReuse: () => diagnostics.record('inventory', 'replay'));
   final _documents = <String, SessionReplay<DocumentSnapshot<Map<String, dynamic>>>>{};
   bool _disposed = false;
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> financialDocument(DocumentReference<Map<String, dynamic>> ref) {
     if (_disposed) return Stream.error(StateError('Inventory session closed'));
-    return _documents.putIfAbsent(ref.path, () => SessionReplay(() => ref.snapshots(includeMetadataChanges: true))).stream;
+    return _documents.putIfAbsent(ref.path, () => SessionReplay(() => diagnostics.watch(ref.path, ref.snapshots(includeMetadataChanges: true)), onReuse: () => diagnostics.record(ref.path, 'replay'))).stream;
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> financialCollection(CollectionReference<Map<String, dynamic>> ref) =>
@@ -37,7 +39,7 @@ class InventoryController {
     Stream<QuerySnapshot<Map<String, dynamic>>> Function() source,
   ) {
     if (_disposed) return Stream.error(StateError('Inventory session closed'));
-    return _queries.putIfAbsent(key, () => SessionReplay(source)).stream;
+    return _queries.putIfAbsent(key, () => SessionReplay(() => diagnostics.watch(key, source()), onReuse: () => diagnostics.record(key, 'replay'))).stream;
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> get transactions =>
@@ -77,6 +79,7 @@ class InventoryController {
       document.dispose();
     }
     _documents.clear();
+    diagnostics.dispose();
   }
 
   Future<int> nextBillSequence(DateTime date) =>
@@ -286,8 +289,9 @@ class InventoryController {
 /// Replays the latest SDK snapshot within one login session. A short idle
 /// grace period avoids restarting listeners during normal navigation.
 class SessionReplay<T> {
-  SessionReplay(this.source, {this.idleDuration = const Duration(minutes: 2)});
+  SessionReplay(this.source, {this.idleDuration = const Duration(minutes: 2), this.onReuse});
   final Duration idleDuration;
+  final void Function()? onReuse;
   final Stream<T> Function() source;
   final _listeners = <MultiStreamController<T>>{};
   StreamSubscription<T>? _subscription;
@@ -302,7 +306,10 @@ class SessionReplay<T> {
     }
     _idle?.cancel();
     _listeners.add(listener);
-    if (_hasLatest) listener.addSync(_latest as T);
+    if (_hasLatest) {
+      onReuse?.call();
+      listener.addSync(_latest as T);
+    }
     _subscription ??= source().listen((value) {
       _latest = value;
       _hasLatest = true;
