@@ -38,9 +38,16 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
     if (busy) return;
     final pending = docs.where((doc) => _due(doc.data()) > 0).toList();
     if (pending.isEmpty) return;
-    String input = '';
+    final amountController = TextEditingController();
     String? payer;
-    String target = 'overall';
+    String target = pending.any((doc) => doc.id == widget.purchaseId) ? widget.purchaseId! : 'overall';
+    int maximum() => target == 'overall' ? balance : _due(pending.firstWhere((doc) => doc.id == target).data());
+    int? entered() {
+      final value = double.tryParse(amountController.text);
+      if (value == null || !value.isFinite || value <= 0 || value > maximum() / 100) return null;
+      final paise = (value * 100).round();
+      return paise > 0 ? paise : null;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
@@ -60,23 +67,33 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
             for (final doc in pending)
               DropdownMenuItem(value: doc.id, child: Text('${_day(_date(doc.data()))} · ${doc.data()['productName']} · ${_money(_due(doc.data()))}', overflow: TextOverflow.ellipsis)),
           ], onChanged: (v) => refresh(() => target = v ?? 'overall')),
-          TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (Rs)'), onChanged: (v) => refresh(() => input = v)),
-          Text('Maximum: ${_money(target == 'overall' ? balance : _due(pending.firstWhere((doc) => doc.id == target).data()))}'),
+          Row(children: [
+            Expanded(child: TextField(controller: amountController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (Rs)'), onChanged: (_) => refresh(() {}))),
+            const SizedBox(width: 8),
+            OutlinedButton(onPressed: () => refresh(() => amountController.text = (maximum() / 100).toStringAsFixed(2)), child: const Text('Pay full')),
+          ]),
+          Text('Maximum: ${_money(maximum())}'),
+          const Divider(),
+          Text('Remaining overall debt: ${_money(balance - (entered() ?? 0))}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (target != 'overall') Text('Selected debt remaining: ${_money(maximum() - (entered() ?? 0))}'),
+          if (payer != null && entered() != null) Text('${_money(entered()!)} will be deducted from $payer cash.'),
+          if (amountController.text.isNotEmpty && entered() == null) Text('Enter a valid payment amount.', style: TextStyle(color: Theme.of(context).colorScheme.error)),
           const Text('Payment date: today.'),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: payer == null ? null : () => Navigator.pop(ctx, true), child: const Text('Record payment')),
+          FilledButton(onPressed: payer == null || entered() == null ? null : () => Navigator.pop(ctx, true), child: const Text('Record payment')),
         ],
       )),
     );
-    if (!mounted || confirmed != true) {
+    final paymentPaise = entered();
+    amountController.dispose();
+    if (!mounted || confirmed != true || busy || payer == null || paymentPaise == null) {
       return;
     }
     final selected = target == 'overall' ? pending : pending.where((doc) => doc.id == target).toList();
-    final limit = selected.fold<int>(0, (sum, doc) => sum + _due(doc.data()));
-    final value = double.tryParse(input);
-    if (value == null || !value.isFinite || value <= 0 || value > limit / 100 || (value * 100).round() == 0) {
+    final limit = selected.fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
+    if (paymentPaise > limit) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invalid payment amount.')));
       return;
     }
@@ -89,7 +106,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
         for (final doc in selected) {
           current.add(await tx.get(doc.reference));
         }
-        var remaining = (value * 100).round();
+        var remaining = paymentPaise;
         for (final doc in current) {
           final data = doc.data();
           if (data == null || _key(data) != _key(docs.first.data()) || data['supplierInitialPaidPaise'] == null) {
