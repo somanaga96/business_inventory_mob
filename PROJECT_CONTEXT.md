@@ -315,3 +315,7 @@ Keep the original pending queue above current. For every change record date, fea
 - Bill sequence listener scoped to current date, refreshed at day rollover; existing initial sequence logic retained. Important Products and Sales Cumulative use existing transactionDate range queries, with stable streams for local filters. Important Products sale type comparison now case-insensitive.
 - Purchase History stable range stream, edit re-entry guard and resource-exhausted message. No production data or schema changes.
 - Date queries exclude legacy documents without transactionDate; verify coverage before release. Queries still include all transaction types within date range to avoid new composite indexes. Bill concurrency and midnight behavior need regression tests. Strict analysis and APK verification pending; actual read reduction not measured. Phases 2–4 pending.
+
+## Phase 1B — shared session query cache
+- InventoryController shares identical controller queries and replays latest snapshots to new subscribers. Idle listeners expire after two minutes; logout disposes all session listeners. Existing SDK disk persistence and product catalogue cache retained; no new persistent financial store or schema changes.
+- Direct Firestore queries in cash/credit/driver screens are not yet centralized; later phases must address them. Server verification and mutation transactions unchanged. Reconnect reads remain possible. Strict analysis and device validation pending.
