@@ -604,20 +604,55 @@ class _CashFlowPageState extends State<CashFlowPage> {
         ],
         if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until, trackingStart: start, opening: opening, ledgerEntries: entries, balanceReliable: !incomplete && !tx.data!.metadata.isFromCache && !records.data!.metadata.isFromCache && !config.data!.metadata.isFromCache),
         if(!unavailable && tab=='Overview')...[
-          Card(child: Column(children: [
-            ExpansionTile(title: Text(isToday ? "Today's cash summary" : 'Selected period summary'), subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Opening: ${money(periodOpening)}'),
+          Card(child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(isToday ? "Today's cash summary" : 'Selected period summary', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(requestedFrom == end ? date(requestedFrom) : '${date(requestedFrom)} - ${date(end)}'),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Opening balance'),
+                  Text(money(periodOpening), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+                ]),
+              ),
+              const SizedBox(height: 12),
               Row(children: [
-                Expanded(child: Text('Cash in\n${money(incoming)}', style: const TextStyle(color: Colors.green))),
-                Expanded(child: Text('Cash out\n${money(outgoing)}', style: TextStyle(color: Theme.of(context).colorScheme.error))),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Cash in'),
+                  Text(money(incoming), style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.green, fontWeight: FontWeight.bold)),
+                ])),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Cash out'),
+                  Text(money(outgoing), style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.bold)),
+                ])),
               ]),
-            ]), children: [
-              for (final entry in categories.entries) metric(entry.key, entry.value),
-              const Padding(padding: EdgeInsets.all(8), child: Text('Receipts and payments are treated as cash. Edits and deletions recalculate the ledger.')),
+              metric('Net cash movement', incoming-outgoing),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: Theme.of(context).colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(12)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(isToday ? 'Current estimated closing balance' : 'Closing balance', style: TextStyle(color: Theme.of(context).colorScheme.onSecondaryContainer)),
+                  Text(money(running), style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Theme.of(context).colorScheme.onSecondaryContainer, fontWeight: FontWeight.bold)),
+                ]),
+              ),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('View calculation details'),
+                children: [
+                  metric('Opening balance', periodOpening),
+                  metric('Cash in', incoming),
+                  for (final entry in categories.entries) metric(entry.key, entry.value),
+                  metric('Cash out', outgoing),
+                  metric('Closing balance', running),
+                  const Padding(padding: EdgeInsets.all(8), child: Text('Receipts and payments are treated as cash. Edits and deletions recalculate the ledger.')),
+                ],
+              ),
             ]),
-            metric('Net cash movement', incoming-outgoing),
-            metric('Closing balance', running),
-          ])),
+          )),
 
           OutlinedButton(onPressed:busy?null:()=>input('Verification',expected:balance),child:const Text('Verify money in hand')),
           if(checks.isNotEmpty)Card(child:Column(children:[ListTile(title:const Text('Last verification'),subtitle:Text(time(checks.first['at'])!.toString())),metric('Actual cash',(checks.first['amount'] as num).toInt()),metric('Difference at verification',(checks.first['amount'] as num).toInt()-(checks.first['expected'] as num).toInt())])),
