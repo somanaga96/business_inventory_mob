@@ -50,6 +50,8 @@ class _BillsState extends State<Bills> {
   _LastCompletedOrder? lastCompletedOrder;
   _LastCompletedOrder? editingOrder;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? billSubscription;
+  Timer? _billDayTimer;
+  String? _billDayPrefix;
   static const months = [
     'Jan',
     'Feb',
@@ -76,9 +78,23 @@ class _BillsState extends State<Bills> {
     super.initState();
     billNumber = '${datePrefix(DateTime.now())}_…';
     _loadInitialBillNumber();
-    billSubscription = widget.controller.transactions.listen((snapshot) {
+    _watchBillDay();
+    _billDayTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && _billDayPrefix != datePrefix(DateTime.now())) {
+        _watchBillDay();
+        _loadInitialBillNumber();
+      }
+    });
+  }
+
+  void _watchBillDay() {
+    final day = DateTime.now();
+    _billDayPrefix = datePrefix(day);
+    billSubscription?.cancel();
+    billSubscription = widget.controller.transactionsForDate(day).listen((snapshot) {
       final today = DateTime.now();
-      final prefix = datePrefix(today);
+      final prefix = datePrefix(day);
+      if (datePrefix(today) != prefix) return;
       final pattern = RegExp('^${RegExp.escape(prefix)}_(\\d+)\$');
       var highest = 0;
       for (final doc in snapshot.docs) {
@@ -94,13 +110,15 @@ class _BillsState extends State<Bills> {
           billNumber = nextBillNumber;
         });
       }
+    }, onError: (Object error) {
+      if (mounted) debugPrint('Bill sequence listener: $error');
     });
   }
 
   Future<void> _loadInitialBillNumber() async {
     final today = DateTime.now();
     final nextSequence = await widget.controller.nextBillSequence(today);
-    if (!mounted) return;
+    if (!mounted || datePrefix(today) != datePrefix(DateTime.now())) return;
     setState(() {
       billSequence = nextSequence;
       billNumber = billNumberFor(today, nextSequence);
@@ -115,8 +133,9 @@ class _BillsState extends State<Bills> {
     customer.dispose();
     city.dispose();
     creditPayment.dispose();
-    super.dispose();
+    _billDayTimer?.cancel();
     billSubscription?.cancel();
+    super.dispose();
   }
 
   Product? find(String id) =>
