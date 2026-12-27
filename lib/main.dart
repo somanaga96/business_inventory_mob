@@ -745,7 +745,7 @@ class _InventoryHomeState extends State<InventoryHome> {
         DebtPage(controller: controller, showHistory: true),
         BusinessIntelligencePage(controller: controller, products: products, language: productLanguage),
         CashFlowPage(controller: controller),
-        const DailyReconciliationPage(admin: true),
+        DailyReconciliationPage(admin: true, diagnostics: controller.diagnostics),
         const _UserAccessPage(),
         SupplierDebtPage(controller: controller),
       ];
