@@ -324,3 +324,9 @@ Keep the original pending queue above current. For every change record date, fea
 - Product Report queries only selected productId, retaining all its movements for historical opening stock. Inventory History queries transactionDate from selected day onward (no upper bound, preserving reversal of future-dated movements). Legacy documents missing transactionDate require verification before release.
 - Combined History cash entries and driver transfers query selected date range on at, retaining stable streams for local filters. No new composite indexes or production writes.
 - BI retains shared full-history stream because all-time dues, historical payments, follow-up statistics and first record depend on it. Server pagination and BI aggregates deferred pending safe financial design; existing UI pagination retained. Phase 1B analysis #132 passed; Phase 2 strict analysis/device validation pending.
+
+## Phase 3 — financial query optimization
+- Session controller shares financial document and collection listeners with metadata updates, disposes them at logout. Cash Flow, CashBalanceBanner, Daily Collection and embedded admin Driver Ledger reuse matching cash streams. Driver Ledger keeps stable listeners even without a controller.
+- Customer Debt queries isCredit == true (existing client filter already requires this); supplier debt retains all purchases and shares admin session query. No payment or balance formulas changed.
+- Daily Reconciliation report/event streams stable per selected date, with edit busy guard. Explicit server reads for actual comparison retained because historical payments and opening balances require complete fresh data; not replaced with potentially stale cache.
+- No schema or production data changes. Standalone driver/supplier screens without controller still use their own stable streams. Full historical financial queries remain where required. Strict analysis and financial regression tests pending.
