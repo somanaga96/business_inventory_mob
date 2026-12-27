@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../domain/models/product.dart';
@@ -10,21 +12,46 @@ class InventoryController {
   late final FirebaseInventoryDataSource _dataSource =
       _injectedDataSource ?? FirebaseInventoryDataSource();
 
-  Stream<List<Product>> get products => _dataSource.watchProducts();
+  final _queries = <String, _SessionReplay<QuerySnapshot<Map<String, dynamic>>>>{};
+  late final _products = _SessionReplay<List<Product>>(_dataSource.watchProducts);
+  bool _disposed = false;
+
+  Stream<List<Product>> get products => _products.stream;
+  Stream<QuerySnapshot<Map<String, dynamic>>> _query(
+    String key,
+    Stream<QuerySnapshot<Map<String, dynamic>>> Function() source,
+  ) {
+    if (_disposed) return Stream.error(StateError('Inventory session closed'));
+    return _queries.putIfAbsent(key, () => _SessionReplay(source)).stream;
+  }
+
   Stream<QuerySnapshot<Map<String, dynamic>>> get transactions =>
-      _dataSource.watchTransactions();
+      _query('transactions', _dataSource.watchTransactions);
   Stream<QuerySnapshot<Map<String, dynamic>>> get purchases =>
-      _dataSource.watchPurchases();
+      _query('purchases', _dataSource.watchPurchases);
   Future<Map<String, dynamic>> createBackup() => _dataSource.createBackup();
   Future<int> restoreMissingProducts(List<Map<String, dynamic>> products) =>
       _dataSource.restoreMissingProducts(products);
-  Stream<QuerySnapshot<Map<String, dynamic>>> transactionsForDate(
-    DateTime date,
-  ) => _dataSource.watchTransactionsForDate(date);
+  Stream<QuerySnapshot<Map<String, dynamic>>> transactionsForDate(DateTime date) =>
+      _query('day:${DateTime(date.year, date.month, date.day)}', () => _dataSource.watchTransactionsForDate(date));
   Stream<QuerySnapshot<Map<String, dynamic>>> transactionsForRange(
     DateTime from,
     DateTime to,
-  ) => _dataSource.watchTransactionsForRange(from, to);
+  ) {
+    final start = DateTime(from.year, from.month, from.day);
+    final end = DateTime(to.year, to.month, to.day);
+    return _query('range:$start:$end', () => _dataSource.watchTransactionsForRange(start, end));
+  }
+
+  void dispose() {
+    _disposed = true;
+    _products.dispose();
+    for (final query in _queries.values) {
+      query.dispose();
+    }
+    _queries.clear();
+  }
+
   Future<int> nextBillSequence(DateTime date) =>
       _dataSource.nextBillSequence(date);
   Future<void> addProduct({
@@ -226,4 +253,74 @@ class InventoryController {
     change: change,
     confirmedSupplierPaidPaise: confirmedSupplierPaidPaise,
   );
+}
+
+
+/// Replays the latest SDK snapshot within one login session. A short idle
+/// grace period avoids restarting listeners during normal navigation.
+class _SessionReplay<T> {
+  _SessionReplay(this.source);
+  final Stream<T> Function() source;
+  final _listeners = <MultiStreamController<T>>{};
+  StreamSubscription<T>? _subscription;
+  Timer? _idle;
+  T? _latest;
+  bool _hasLatest = false;
+  bool _closed = false;
+  late final Stream<T> stream = Stream<T>.multi((listener) {
+    if (_closed) {
+      listener.closeSync();
+      return;
+    }
+    _idle?.cancel();
+    _listeners.add(listener);
+    if (_hasLatest) listener.addSync(_latest as T);
+    _subscription ??= source().listen((value) {
+      _latest = value;
+      _hasLatest = true;
+      for (final target in List.of(_listeners)) {
+        target.addSync(value);
+      }
+    }, onError: (Object error, StackTrace stack) {
+      _hasLatest = false;
+      _latest = null;
+      for (final target in List.of(_listeners)) {
+        target.addErrorSync(error, stack);
+      }
+    }, onDone: () {
+      _subscription = null;
+      _hasLatest = false;
+      _latest = null;
+      for (final target in List.of(_listeners)) {
+        target.closeSync();
+      }
+      _listeners.clear();
+    });
+    listener.onCancel = () {
+      _listeners.remove(listener);
+      if (_listeners.isEmpty && !_closed) {
+        _idle?.cancel();
+        _idle = Timer(const Duration(minutes: 2), () {
+          if (_listeners.isNotEmpty || _closed) return;
+          unawaited(_subscription?.cancel());
+          _subscription = null;
+          _latest = null;
+          _hasLatest = false;
+        });
+      }
+    };
+  }, isBroadcast: true);
+
+  void dispose() {
+    _closed = true;
+    _idle?.cancel();
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+    _latest = null;
+    _hasLatest = false;
+    for (final listener in List.of(_listeners)) {
+      listener.closeSync();
+    }
+    _listeners.clear();
+  }
 }
