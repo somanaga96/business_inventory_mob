@@ -93,8 +93,33 @@ class _HistoryPageState extends State<HistoryPage> {
       (data['kind'] == 'handover' || data['kind'] == null) &&
       data['type'] == null && data['recordType'] == null;
   bool _cash(Map<String, dynamic> data) => _transfer(data) || ['Add cash', 'Withdraw cash'].contains(data['kind']);
-  final transferEntries = FirebaseFirestore.instance.collection('cashBook').doc('driver').collection('transfers').snapshots(includeMetadataChanges: true);
-  final cashEntries = FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true);
+  DateTime? _cashFrom, _cashTo;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _cashEntries, _transferEntries;
+
+  void _ensureCashStreams() {
+    final start = DateTime(from.year, from.month, from.day);
+    final end = DateTime(to.year, to.month, to.day + 1);
+    if (_cashFrom == start && _cashTo == end) return;
+    _cashFrom = start;
+    _cashTo = end;
+    Stream<QuerySnapshot<Map<String, dynamic>>> range(String book, String collection) =>
+        FirebaseFirestore.instance.collection('cashBook').doc(book).collection(collection)
+            .where('at', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+            .where('at', isLessThan: Timestamp.fromDate(end))
+            .snapshots(includeMetadataChanges: true);
+    _cashEntries = range('main', 'entries');
+    _transferEntries = range('driver', 'transfers');
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> get cashEntries {
+    _ensureCashStreams();
+    return _cashEntries!;
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> get transferEntries {
+    _ensureCashStreams();
+    return _transferEntries!;
+  }
 
   String _productName(Map<String, dynamic> data) {
     if (_transfer(data)) return _label(data);
