@@ -343,3 +343,5 @@ Keep the original pending queue above current. For every change record date, fea
 
 ## Supplier repayment allocation
 - Supplier Debt payment dialog requires Admin or Driver cash source and allows overall oldest-first allocation or a selected outstanding purchase. Existing payment ID/date/paise preserved; new entries include paidFrom. Driver Ledger deducts driver-funded later repayments on actual payment date. Combined cash flow and reconciliation continue counting all supplier repayments once; legacy payments without source remain unchanged. Purchase History links to shared supplier query and shows payment source. No production migration. Strict analysis and financial device regression pending.
+
+- Supplier payment UI completion: Pay full uses selected debt limit; live overall and selected remaining balances; explicit payer and valid amount required before confirmation. Purchase History defaults to linked outstanding purchase, Supplier Debt defaults to overall oldest-first. Fixed analyzer avoid_types_as_parameter_names warning from #161. Strict CI and device financial regression pending.
