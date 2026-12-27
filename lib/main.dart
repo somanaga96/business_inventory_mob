@@ -1,4 +1,5 @@
 import 'features/reports/presentation/cash_settlement_page.dart';
+import 'core/services/firestore_diagnostics_page.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -565,7 +566,7 @@ class _InventoryHomeState extends State<InventoryHome> {
       UserRole.admin => ProductNameLanguage.tamil,
     };
     unawaited(restoreProductLanguage());
-    controller = InventoryController();
+    controller = InventoryController(role: widget.user.role.name);
     try {
       FirebaseFirestore.instance;
       firebaseReady = true;
@@ -681,6 +682,7 @@ class _InventoryHomeState extends State<InventoryHome> {
       final screenHeight = MediaQuery.sizeOf(context).height;
       final billButtonWidth = screenWidth * .90;
       final billButtonHeight = screenHeight * .07;
+      controller.diagnostics.module = const ['Overview','Products','Inventory','Purchase','Purchase History','Orders','Order History','Sales Cumulative','Alerts','Business Summary','History','Product Report','Inventory History','Credit','Credit History','BI','Cash Flow','Reconciliation','Driver Management','Supplier Debt'][tab];
       final views = [
         Dashboard(
           products: products,
@@ -881,6 +883,10 @@ class _InventoryHomeState extends State<InventoryHome> {
                     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CashSettlementPage(admin: true)));
                   },
                 ),
+                ListTile(leading: const Icon(Icons.monitor_heart_outlined), title: const Text('Firestore Diagnostics'), onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FirestoreDiagnosticsPage(diagnostics: controller.diagnostics)));
+                }),
                 ...[
                   'Overview',
                   'Products',
