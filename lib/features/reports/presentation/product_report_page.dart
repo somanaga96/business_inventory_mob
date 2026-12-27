@@ -273,7 +273,7 @@ class _ProductReportPageState extends State<ProductReportPage> {
           )
         else
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: widget.controller.transactions,
+            stream: widget.controller.productTransactions(selectedProduct.id),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return const Card(
