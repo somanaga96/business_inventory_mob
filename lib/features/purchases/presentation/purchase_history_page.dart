@@ -766,11 +766,11 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
         Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: LinearProgressIndicator(value: (_paidPaise(data) / (total * 100)).clamp(0.0, 1.0).toDouble(), color: Colors.green, backgroundColor: scheme.errorContainer, borderRadius: BorderRadius.circular(5))),
       ],
       if (linked) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Align(alignment: Alignment.centerLeft, child: Text('${data['party']} · ${data['city']}'))),
-      if (linked && open) TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(_text('Supplier Debt', 'வழங்குநர் கடன்'))), body: SupplierDebtPage(purchaseId: doc.id)))), icon: const Icon(Icons.account_balance_wallet_outlined), label: Text(_text('Payment', 'பணம் செலுத்து'))),
+      if (linked && open) TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(_text('Supplier Debt', 'வழங்குநர் கடன்'))), body: SupplierDebtPage(purchaseId: doc.id, controller: widget.controller)))), icon: const Icon(Icons.account_balance_wallet_outlined), label: Text(_text('Payment', 'பணம் செலுத்து'))),
       if (open && linked) ExpansionTile(title: Text(_text('Payment history', 'பணம் செலுத்திய வரலாறு')), dense: true, children: [
         ListTile(dense: true, title: Text(_text('Initial payment', 'முதல் செலுத்துதல்')), trailing: Text(_money(_initialPaise(data)))),
         ListTile(dense: true, title: Text(_text('Later payments', 'பின்னர் செலுத்தியது')), trailing: Text(_money(_paidPaise(data) - _initialPaise(data)))),
-        if (data['supplierPayments'] is List) for (final payment in (data['supplierPayments'] as List).whereType<Map>()) ListTile(dense: true, title: Text(payment['date'] is Timestamp ? _date((payment['date'] as Timestamp).toDate()) : 'Unknown date'), trailing: Text(_money((payment['paise'] as num?)?.round() ?? 0))),
+        if (data['supplierPayments'] is List) for (final payment in (data['supplierPayments'] as List).whereType<Map>()) ListTile(dense: true, title: Text(payment['date'] is Timestamp ? _date((payment['date'] as Timestamp).toDate()) : 'Unknown date'), subtitle: Text('${payment['paidFrom'] ?? 'Source not recorded'}'), trailing: Text(_money((payment['paise'] as num?)?.round() ?? 0))),
       ]),
       if (open || _isExpense(data)) Wrap(alignment: WrapAlignment.end, children: [
         TextButton.icon(onPressed: () { setState(() => expandedId = null); _editMovement(doc); }, icon: const Icon(Icons.edit_outlined), label: Text(_text('Edit', 'திருத்து'))),
