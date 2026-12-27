@@ -533,6 +533,7 @@ class _InventoryHomeState extends State<InventoryHome> {
 
   late final InventoryController controller;
   bool firebaseReady = false;
+  late final inventoryStream = controller.products;
   bool productNumberMigrationStarted = false;
   final sample = const [
     Product(
@@ -573,7 +574,7 @@ class _InventoryHomeState extends State<InventoryHome> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<Product>>(
-    stream: firebaseReady ? controller.products : null,
+    stream: firebaseReady ? inventoryStream : null,
     builder: (context, snapshot) {
       final products = snapshot.data ?? sample;
       if (firebaseReady &&
