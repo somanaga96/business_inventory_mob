@@ -12,14 +12,14 @@ class InventoryController {
   late final FirebaseInventoryDataSource _dataSource =
       _injectedDataSource ?? FirebaseInventoryDataSource();
 
-  final _queries = <String, _SessionReplay<QuerySnapshot<Map<String, dynamic>>>>{};
-  late final _products = _SessionReplay<List<Product>>(_dataSource.watchProducts);
-  final _documents = <String, _SessionReplay<DocumentSnapshot<Map<String, dynamic>>>>{};
+  final _queries = <String, SessionReplay<QuerySnapshot<Map<String, dynamic>>>>{};
+  late final _products = SessionReplay<List<Product>>(_dataSource.watchProducts);
+  final _documents = <String, SessionReplay<DocumentSnapshot<Map<String, dynamic>>>>{};
   bool _disposed = false;
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> financialDocument(DocumentReference<Map<String, dynamic>> ref) {
     if (_disposed) return Stream.error(StateError('Inventory session closed'));
-    return _documents.putIfAbsent(ref.path, () => _SessionReplay(() => ref.snapshots(includeMetadataChanges: true))).stream;
+    return _documents.putIfAbsent(ref.path, () => SessionReplay(() => ref.snapshots(includeMetadataChanges: true))).stream;
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> financialCollection(CollectionReference<Map<String, dynamic>> ref) =>
@@ -37,7 +37,7 @@ class InventoryController {
     Stream<QuerySnapshot<Map<String, dynamic>>> Function() source,
   ) {
     if (_disposed) return Stream.error(StateError('Inventory session closed'));
-    return _queries.putIfAbsent(key, () => _SessionReplay(source)).stream;
+    return _queries.putIfAbsent(key, () => SessionReplay(source)).stream;
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> get transactions =>
@@ -285,8 +285,9 @@ class InventoryController {
 
 /// Replays the latest SDK snapshot within one login session. A short idle
 /// grace period avoids restarting listeners during normal navigation.
-class _SessionReplay<T> {
-  _SessionReplay(this.source);
+class SessionReplay<T> {
+  SessionReplay(this.source, {this.idleDuration = const Duration(minutes: 2)});
+  final Duration idleDuration;
   final Stream<T> Function() source;
   final _listeners = <MultiStreamController<T>>{};
   StreamSubscription<T>? _subscription;
@@ -327,7 +328,7 @@ class _SessionReplay<T> {
       _listeners.remove(listener);
       if (_listeners.isEmpty && !_closed) {
         _idle?.cancel();
-        _idle = Timer(const Duration(minutes: 2), () {
+        _idle = Timer(idleDuration, () {
           if (_listeners.isNotEmpty || _closed) return;
           unawaited(_subscription?.cancel());
           _subscription = null;
