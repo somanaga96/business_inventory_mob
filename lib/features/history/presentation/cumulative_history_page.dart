@@ -37,6 +37,9 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
     return remainder == 0 ? '$trays trays' : '$trays trays + $remainder units';
   }
 
+  String averagePrice(int quantity, double value) =>
+      quantity > 0 ? (value / quantity).toStringAsFixed(2) : '—';
+
   Future<void> export(List<List<String>> rows, String period) async {
     final format = await showModalBottomSheet<String>(context: context, builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [for (final item in ['PDF', 'Excel', 'CSV']) ListTile(title: Text(item), onTap: () => Navigator.pop(ctx, item))])));
     if (format == null || !mounted) return;
@@ -119,11 +122,12 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
       final daily = <String,double>{for (final d in dates.reversed) d: grouped[d]!.values.fold<double>(0, (v,e) => v + (useQuantity ? e.quantity : e.value))};
       final productValues = <String,double>{for (final e in ranked) e.key: useQuantity ? e.value.quantity / (traySizes[e.key] ?? 1) : e.value.value};
       final period = widget.todayOnly ? 'Today' : '${month.month}/${month.year}';
-      final rows = <List<String>>[['Date','Product','Quantity (units)','Tray quantity',if (widget.showAmounts) 'Sales amount'], for (final d in dates) for (final e in grouped[d]!.entries) if (e.key.toLowerCase().contains(search.trim().toLowerCase())) [d,e.key,e.value.quantity.toString(),if (traySizes.containsKey(e.key)) quantityLabel(e.value.quantity, traySizes[e.key]) else '',if (widget.showAmounts) e.value.value.toStringAsFixed(2)]];
+      final rows = <List<String>>[['Date','Product','Quantity (units)','Tray quantity',if (widget.showAmounts) 'Avg. price per unit',if (widget.showAmounts) 'Sales amount'], for (final d in dates) for (final e in grouped[d]!.entries) if (e.key.toLowerCase().contains(search.trim().toLowerCase())) [d,e.key,e.value.quantity.toString(),if (traySizes.containsKey(e.key)) quantityLabel(e.value.quantity, traySizes[e.key]) else '',if (widget.showAmounts) averagePrice(e.value.quantity, e.value.value),if (widget.showAmounts) e.value.value.toStringAsFixed(2)]];
       return ResponsivePage(children: [
         const Text('Sales order cumulative', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         const Text('Daily totals grouped by product. Product charts and tables use trays where applicable. Daily trend uses total individual units.', style: TextStyle(color: Color(0xFF8493AD))),
+        if (widget.showAmounts) const Text('Avg. price is per unit, not per tray.'),
         if (widget.todayOnly)
           ListTile(leading: const Icon(Icons.today), title: Text('Today - ${today.day.toString().padLeft(2, '0')}/${today.month.toString().padLeft(2, '0')}/${today.year}'))
         else Row(children: [
@@ -157,7 +161,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
           OutlinedButton.icon(onPressed: rows.length <= 1 ? null : () => export(rows, period), icon: const Icon(Icons.download), label: const Text('Export monthly product details')),
           if (view == 'Table') ...[
             Row(children: [IconButton(onPressed: currentPage > 0 ? () => setState(() => page = currentPage - 1) : null, icon: const Icon(Icons.chevron_left)), Expanded(child: Text('Page ${currentPage + 1} of $pageCount · ${ranked.length} products', textAlign: TextAlign.center)), IconButton(onPressed: currentPage + 1 < pageCount ? () => setState(() => page = currentPage + 1) : null, icon: const Icon(Icons.chevron_right))]),
-            SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: const [DataColumn(label: Text('Product')),DataColumn(label: Text('Qty / trays')),DataColumn(label: Text('Sales'))], rows: [for (final e in ranked.skip(currentPage * 25).take(25)) DataRow(cells: [DataCell(Text(e.key)),DataCell(Text(quantityLabel(e.value.quantity, traySizes[e.key]))),DataCell(Text(e.value.value.toStringAsFixed(2)))])])),
+            SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: const [DataColumn(label: Text('Product')),DataColumn(label: Text('Qty / trays')),DataColumn(label: Text('Avg. price')),DataColumn(label: Text('Sales'))], rows: [for (final e in ranked.skip(currentPage * 25).take(25)) DataRow(cells: [DataCell(Text(e.key)),DataCell(Text(quantityLabel(e.value.quantity, traySizes[e.key]))),DataCell(Text(averagePrice(e.value.quantity, e.value.value))),DataCell(Text(e.value.value.toStringAsFixed(2)))])])),
           ],
           if (view == 'Bar' || view == 'Pie') Wrap(spacing: 6, children: [for (final n in [5,10,20]) ChoiceChip(label: Text('Top $n'), selected: limit == n, onSelected: (_) => setState(() => limit = n))]),
           if (view == 'Bar' || view == 'Pie' || view == 'Trend') _CumulativeChart(mode: view, values: view == 'Trend' ? daily : productValues, limit: limit, quantity: useQuantity, traySizes: view == 'Trend' ? const {} : traySizes),
@@ -176,12 +180,13 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
             ) : null,
             children: [
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
-            columns: [const DataColumn(label: Text('Name')), const DataColumn(label: Text('Qty / trays')), if (widget.showAmounts) const DataColumn(label: Text('Amount'))],
+            columns: [const DataColumn(label: Text('Name')), const DataColumn(label: Text('Qty / trays')), if (widget.showAmounts) const DataColumn(label: Text('Avg. price')), if (widget.showAmounts) const DataColumn(label: Text('Amount'))],
             rows: [
-              ...grouped[date]!.entries.map((e) => DataRow(cells: [DataCell(Text(e.key)), DataCell(Text(quantityLabel(e.value.quantity, traySizes[e.key]))), if (widget.showAmounts) DataCell(Text('Rs ${e.value.value.toStringAsFixed(2)}'))])),
+              ...grouped[date]!.entries.map((e) => DataRow(cells: [DataCell(Text(e.key)), DataCell(Text(quantityLabel(e.value.quantity, traySizes[e.key]))), if (widget.showAmounts) DataCell(Text(averagePrice(e.value.quantity, e.value.value))), if (widget.showAmounts) DataCell(Text('Rs ${e.value.value.toStringAsFixed(2)}'))])),
               DataRow(cells: [
                 const DataCell(Text('Total', style: TextStyle(fontWeight: FontWeight.w800))),
                 DataCell(Text('${grouped[date]!.values.fold<int>(0, (totalQuantity, item) => totalQuantity + item.quantity)} units', style: const TextStyle(fontWeight: FontWeight.w800))),
+                if (widget.showAmounts) const DataCell(Text('—')),
                 if (widget.showAmounts) DataCell(Text('Rs ${dailyTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800))),
               ]),
             ],
