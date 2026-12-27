@@ -35,27 +35,48 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
 
   Future<void> pay(List<_Doc> docs) async {
     final balance = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
+    if (busy) return;
+    final pending = docs.where((doc) => _due(doc.data()) > 0).toList();
+    if (pending.isEmpty) return;
     String input = '';
+    String? payer;
+    String target = 'overall';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
         title: const Text('Add supplier payment'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Outstanding: ${_money(balance)}'),
-          const Text('Oldest purchase first. Payment date: today.'),
-          TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (Rs)'), onChanged: (v) => input = v),
-        ]),
+          const SizedBox(height: 12),
+          const Text('Paid from'),
+          Wrap(spacing: 8, children: [
+            for (final name in ['Admin', 'Driver'])
+              ChoiceChip(label: Text('$name cash'), selected: payer == name, onSelected: (_) => refresh(() => payer = name)),
+          ]),
+          const SizedBox(height: 12),
+          const Text('Apply payment to'),
+          DropdownButton<String>(isExpanded: true, value: target, items: [
+            const DropdownMenuItem(value: 'overall', child: Text('Overall debt (oldest first)')),
+            for (final doc in pending)
+              DropdownMenuItem(value: doc.id, child: Text('${_day(_date(doc.data()))} · ${doc.data()['productName']} · ${_money(_due(doc.data()))}', overflow: TextOverflow.ellipsis)),
+          ], onChanged: (v) => refresh(() => target = v ?? 'overall')),
+          TextField(keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (Rs)'), onChanged: (v) => refresh(() => input = v)),
+          Text('Maximum: ${_money(target == 'overall' ? balance : _due(pending.firstWhere((doc) => doc.id == target).data()))}'),
+          const Text('Payment date: today.'),
+        ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Record payment')),
+          FilledButton(onPressed: payer == null ? null : () => Navigator.pop(ctx, true), child: const Text('Record payment')),
         ],
-      ),
+      )),
     );
     if (!mounted || confirmed != true) {
       return;
     }
+    final selected = target == 'overall' ? pending : pending.where((doc) => doc.id == target).toList();
+    final limit = selected.fold<int>(0, (sum, doc) => sum + _due(doc.data()));
     final value = double.tryParse(input);
-    if (value == null || !value.isFinite || value <= 0 || value > balance / 100 || (value * 100).round() == 0) {
+    if (value == null || !value.isFinite || value <= 0 || value > limit / 100 || (value * 100).round() == 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invalid payment amount.')));
       return;
     }
@@ -65,7 +86,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       final paymentId = collection.doc().id;
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final current = <DocumentSnapshot<Map<String, dynamic>>>[];
-        for (final doc in docs.where((doc) => _due(doc.data()) > 0)) {
+        for (final doc in selected) {
           current.add(await tx.get(doc.reference));
         }
         var remaining = (value * 100).round();
@@ -79,7 +100,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
             continue;
           }
           final applied = remaining < due ? remaining : due;
-          tx.update(doc.reference, {'supplierPayments': FieldValue.arrayUnion([{'id': paymentId, 'date': now, 'paise': applied}])});
+          tx.update(doc.reference, {'supplierPayments': FieldValue.arrayUnion([{'id': paymentId, 'date': now, 'paise': applied, 'paidFrom': payer}])});
           remaining -= applied;
         }
         if (remaining != 0) {
@@ -233,7 +254,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
         for (final p in payments.whereType<Map>()) {
           final at = p['date'];
           if (at is Timestamp) {
-            events.add((date: at.toDate(), label: 'Supplier payment', change: -_number(p['paise'])));
+            events.add((date: at.toDate(), label: 'Supplier payment · ${p['paidFrom'] ?? 'Source not recorded'}', change: -_number(p['paise'])));
           }
         }
       }
