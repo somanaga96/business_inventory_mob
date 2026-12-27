@@ -99,7 +99,7 @@ class _DebtPageState extends State<DebtPage> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: widget.controller.transactions,
+    stream: widget.controller.creditSales,
     builder: (context, snapshot) {
       final grouped = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
       for (final doc in snapshot.data?.docs ?? []) {
