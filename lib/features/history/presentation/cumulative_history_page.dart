@@ -23,6 +23,19 @@ class CumulativeHistoryPage extends StatefulWidget {
 }
 
 class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
+  DateTime? _queryFrom, _queryTo;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _records;
+  Stream<QuerySnapshot<Map<String, dynamic>>> get records {
+    final now = DateTime.now();
+    final from = widget.todayOnly ? DateTime(now.year, now.month, now.day) : month;
+    final to = widget.todayOnly ? from : DateTime(month.year, month.month + 1, 0);
+    if (_records == null || _queryFrom != from || _queryTo != to) {
+      _queryFrom = from;
+      _queryTo = to;
+      _records = widget.controller.transactionsForRange(from, to);
+    }
+    return _records!;
+  }
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
 
   String view = 'Daily';
@@ -69,7 +82,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: widget.controller.transactions,
+    stream: records,
     builder: (context, snapshot) {
       if (snapshot.hasError) return const Center(child: Text('Unable to load sales'));
       if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
