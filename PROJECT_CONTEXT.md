@@ -1,4 +1,6 @@
-# Business Inventory — project handoff
+# InventoryPro — Business Inventory knowledge base
+
+> Confluence-style onboarding and operational reference. Start with the [system overview](#1-system-overview-and-onboarding), [role access](#2-role-based-access), [daily workflow](#5-daily-operating-workflow), [cash accounting](#6-cash-accounting-reference) or [release runbook](#8-development-and-release-runbook). The original handoff and pending queue are retained below.
 
 Last updated: 2026-12-27. This document records approved requirements and prior-chat reports, not a certification that every feature is deployed. Verify current source, CI and tests before making claims.
 
@@ -37,3 +39,268 @@ Last updated: 2026-12-27. This document records approved requirements and prior-
 
 ## New chat starter
 Connect GitHub, read PROJECT_CONTEXT.md from main, inspect latest code and CI, then continue the requested task. Preserve approved rules, report blockers honestly, and update this file when work is verified.
+
+## 1. System overview and onboarding
+
+InventoryPro supports a wholesale distribution business: purchase stock, sell to customers, collect credit, manage supplier balances, track cash custody and reconcile driver reports. The Android application is the operational interface; Firestore holds business records. The diagrams below describe logical responsibilities, not an exhaustive runtime call graph.
+
+```mermaid
+flowchart TD
+  A[Admin] --> UI[Flutter Android app]
+  S[Sales1] --> UI
+  D[Sales2 / Driver] --> UI
+  UI --> C[Inventory controller and feature services]
+  C --> F[(Cloud Firestore)]
+  UI --> L[Secure local preferences and session]
+  G[GitHub main] --> CI[GitHub Actions]
+  CI --> APK[Android APK artifact]
+```
+
+### Reading guide
+- Business owner: start with role access, daily operations, cash and reconciliation.
+- Developer: read repository map, data ownership, invariants and release process.
+- QA: use acceptance checks and the pending queue; compare actual APK behavior with requirements.
+
+## 2. Role-based access
+
+Source inspection on 2026-12-27 confirms three enum roles in lib/main.dart: admin, sales1 and sales2. Driver accounts map to sales2, not a fourth independent enum. Sales1 has an Orders-only shell; Sales2 has Orders, Inventory, History and Credit destinations plus daily reconciliation. The table combines observed navigation with approved policy; granular write authorization must be checked in code and Firestore rules.
+
+| Capability | Admin | Sales1 | Sales2 / Driver |
+|---|---|---|---|
+| Dashboard and product management | Full | No navigation | No navigation |
+| Create sales orders | Yes | Yes | Yes |
+| Order history | All dates | Last completed order shown; no separate history navigation | Today only |
+| Edit/delete orders | Historical orders | Verify exact last-order controls | Latest order only (approved) |
+| Inventory | Manage | No separate screen | View nonzero stock (approved) |
+| Purchases and supplier debt | Manage | No navigation | No dedicated navigation |
+| Customer credit | Manage | No dedicated navigation | Credit screen; driver collections |
+| Cash Flow / BI / main History | Full | No navigation | No navigation |
+| Daily reconciliation | Review and approve/reject | No navigation | Submit own daily report |
+| Driver management | Create/edit/delete/revoke | No | No |
+| PDF export / print | Admin only policy | Restricted | Restricted |
+| Initial product language | Tamil | Marathi | English |
+| Language preference | Per account/device | Per account/device | Per account/device |
+
+```mermaid
+flowchart TD
+  L[Login] --> R{Resolved role}
+  R -->|Admin| A[Management dashboard and reports]
+  R -->|Sales1| S[Orders only]
+  R -->|Sales2| V{Driver access valid?}
+  V -->|Yes| D[Orders / Inventory / History / Credit]
+  V -->|No| X[Block access]
+  D --> W[Watch access changes]
+  W -->|Revoked| X
+```
+
+Driver management uses the drivers collection; source contains password hashing, session verification and access watching. Minimum password length in the management UI is five characters; stronger credentials are recommended. Do not document actual credentials. UI restrictions alone are not proof of backend security. Audit authentication and Firestore rules before claiming production-grade access isolation.
+
+## 3. Repository map (paths verified on main)
+
+| Module | Source path under lib/ |
+|---|---|
+| Login, role routing, driver management | main.dart |
+| Session | core/services/app_session.dart |
+| Theme and responsive widgets | core/theme/, core/widgets/ |
+| Inventory state | features/inventory/application/controllers/inventory_controller.dart |
+| Firestore inventory access | features/inventory/data/datasources/firebase_inventory_data_source.dart |
+| Product model | features/inventory/domain/models/product.dart |
+| Stock and stock history | features/inventory/presentation/ |
+| Product catalog | features/products/presentation/products_page.dart |
+| Orders and customer debt | features/bills/presentation/ |
+| Driver navigation | features/sales/presentation/sales2_home_page.dart |
+| Purchases, bulk entry, purchase history | features/purchases/presentation/ |
+| Combined History | features/history/presentation/history_page.dart |
+| Sales cumulative | features/history/presentation/cumulative_history_page.dart |
+| Cash Flow | features/reports/presentation/cash_flow_page.dart |
+| Driver ledger | features/reports/presentation/driver_ledger_page.dart |
+| Daily reconciliation | features/reports/presentation/daily_reconciliation_page.dart |
+| Cash settlement | features/reports/presentation/cash_settlement_page.dart |
+| Supplier debt | features/reports/presentation/supplier_debt_page.dart |
+| BI and business summary | features/reports/presentation/business_intelligence_page.dart, business_summary_page.dart |
+| Alerts | features/alerts/presentation/alerts_page.dart |
+
+## 4. Data ownership and relationships
+
+Observed collection references in inspected source (not a complete schema or live data audit):
+
+| Collection/path | Purpose |
+|---|---|
+| inventory | Product and stock records |
+| transactions | Stock movements, sales, purchases, expenses and linked payment information |
+| metadata/productNumberCounter | Product number allocation |
+| bulkPurchaseBills | Bulk purchase duplicate-prevention marker |
+| drivers | Driver access and credential verification |
+| cashBook / entries | Cash book and cash adjustment records |
+| cashSettlements | Settlement records |
+| driverDailyReports / events | Daily reports and associated event references; inspect exact nesting before querying |
+
+```mermaid
+flowchart LR
+  P[Inventory product] --> T[Transaction records]
+  T --> B[Sales bill]
+  T --> U[Purchase]
+  B --> C[Customer credit payments]
+  U --> S[Supplier payments]
+  T --> H[History and reports]
+  C --> H
+  S --> H
+  K[Cash book entries] --> H
+  D[Driver daily report] --> R[Admin review]
+  H --> R
+```
+
+Relationships are logical; not all nodes are separate collections. Customer creditPayments entries include amount, date and driverCollected in inspected data-source code. Purchase driverPaidPaise is validated against the actual payment. Preserve integer paise where used; do not mix rupees and paise. Use atomic stock/transaction writes and existing duplicate protection. Never migrate or repair live records without approval.
+
+## 5. Daily operating workflow
+
+```mermaid
+flowchart TD
+  O[Opening cash and stock] --> P[Purchase stock]
+  P --> I[Inventory updated]
+  I --> S[Create sales order]
+  S --> Q{Payment status}
+  Q -->|Paid| C[Record cash collection]
+  Q -->|Partial or credit| D[Record collected amount and outstanding]
+  D --> E[Collect old credit later]
+  C --> F[Cash ledger]
+  E --> F
+  F --> R[Driver submits daily report]
+  R --> A[Admin compares actual and reported]
+  A --> V{Approve?}
+  V -->|Yes| H[Retain approved report]
+  V -->|No| J[Retain rejection / correction workflow]
+```
+
+### Inventory and sales
+Purchase increases stock; sale decreases stock. Loss, damage, stolen stock, returns and adjustments are distinct movement types; inspect exact sign conventions before changing logic. Egg comes first in product lists. Zero-stock products are hidden for Sales2. Bulk purchase supports matched/unmatched products and duplicate protection; image matching behavior needs device verification. Sales cumulative groups products across selected dates. Average selling price must use actual units, not tray count.
+
+| Product | Units per tray |
+|---|---:|
+| Egg | 30 |
+| Sting | 30 |
+| Sprite | 28 |
+| Mirinda | 30 |
+| ThumsUp | 28 |
+| Jeera | 24 |
+| Mango | 30 |
+| Slice | 30 |
+
+Example: 2 egg trays = 60 eggs. If sold for 420 rupees, average unit price is 7.00. For mixed prices, sum selling amounts and divide by sum actual units; never average row averages.
+
+### Customer credit
+```mermaid
+flowchart LR
+  A[Order total] --> B{Fully paid?}
+  B -->|Yes| C[Paid order]
+  B -->|No| D[Outstanding credit]
+  D --> E[Later payment]
+  E --> F[Reduce outstanding]
+  E --> G[Cash on payment date]
+  G --> H{Collected by driver?}
+  H -->|Yes| I[Driver ledger and Old Credit tab]
+  H -->|No| J[Admin cash flow]
+```
+Example: bill 1,000, paid 600, credit 400. A later payment of 150 leaves 250 outstanding; cash increases by 150 on the later date, not by 400 or 1,000 again.
+
+### Supplier debt
+```mermaid
+flowchart TD
+  A[Purchase value] --> B[Record actual initial payment]
+  B --> C{Balance due?}
+  C -->|Yes| D[Supplier debt]
+  C -->|No| E[Fully paid]
+  D --> F[Later repayment]
+  F --> G[Reduce supplier debt]
+  F --> H[Cash out on payment date]
+  H --> I[Attribute Admin / Driver share]
+```
+Example: purchase 20,000; initial payment 8,000; debt 12,000. Later repayment 3,000 leaves 9,000. Stock purchase value is 20,000; actual cash out is 8,000 then 3,000, not 20,000 plus repayments. Keep supplier name/city and historical payment references.
+
+## 6. Cash accounting reference
+
+Overall business cash = Admin custody + Driver custody (within tracked scope). Opening balance is the previous period closing balance. Closing = opening + external cash in - external cash out. Internal transfers are excluded from external movement. Today's closing is provisional.
+
+```mermaid
+flowchart LR
+  X[External investment / collections] --> A[Admin custody]
+  Y[Driver collections] --> D[Driver custody]
+  A -->|Give cash| D
+  D -->|Return cash| A
+  A --> E[External payments / withdrawals]
+  D --> E
+  A --- T[Overall business cash]
+  D --- T
+```
+
+| Event | Overall cash | Driver cash |
+|---|---|---|
+| Driver collects sale or old credit | Increase | Increase |
+| Admin collects customer credit | Increase | Unchanged |
+| Admin adds external cash | Increase | Unchanged unless allocated to driver |
+| Admin pays supplier | Decrease | Unchanged |
+| Driver pays supplier or expense | Decrease | Decrease |
+| Admin gives cash to driver | Unchanged | Increase |
+| Driver returns cash to Admin | Unchanged | Decrease |
+| Own withdrawal from Admin | Decrease | Unchanged |
+| Own withdrawal from Driver | Decrease | Decrease |
+| Unpaid sale / unpaid purchase balance | Unchanged | Unchanged |
+| Stock loss without cash payment | Unchanged | Unchanged |
+
+Illustrative day: opening 10,000; collections 4,000; actual payments 2,500; external withdrawal 500; closing 11,000. A 150 driver-to-admin transfer changes custody only; closing stays 11,000. Never count reconciliation submission or approval as a new cash movement unless a separately authorized settlement actually occurs.
+
+## 7. Screens and reporting behavior
+
+| Screen | Purpose / key behavior |
+|---|---|
+| Admin dashboard | Sales, collection, stock alerts, cash and navigation |
+| Order History | Paid/Credit/Old Credit filters; driver-attributed cash summary shared across Admin and Driver |
+| Purchase History | Actual payments, supplier balance, authorized edits/deletes |
+| Cash Flow Overview | Opening, in, out, net and closing for selected dates; prominent balance UI pending |
+| Cash Flow Cumulative | Aggregated cash movement; immediately after Overview |
+| Cash Flow More | Transactions, History, Analytics, Expenses, Withdrawals |
+| Cash adjustment history | Expandable additions/withdrawals, independent date and type filters |
+| Cash transfer history | Separate custody movements |
+| Main History | Reference across stock and finance, not a new ledger |
+| Sales cumulative | Product quantity/trays and amount; weighted average column pending |
+| BI | Date range, city/customer drilldown, charts and exports; verify expense/loss filters |
+| Alerts | Inventory/category filters |
+| Driver reconciliation | Reported versus actual values, one report per day, historical review |
+
+Main History interaction: date range + search + multi-select types -> dynamic totals -> date groups -> category groups -> individual records. Export/print should use the same filters. Include actual payment date, source, reason and party where recorded. Missing legacy attribution must remain unknown, not guessed. Approved UI is not evidence of deployed functionality.
+
+## 8. Development and release runbook
+
+```mermaid
+flowchart TD
+  A[Read handoff and latest main] --> B[Inspect affected files and tests]
+  B --> C[Implement minimal change]
+  C --> D[Strict Flutter analysis and relevant tests]
+  D --> E{Pass?}
+  E -->|No| C
+  E -->|Yes| F[Commit / push authorized branch]
+  F --> G[Verify GitHub Actions]
+  G --> H[Build APK when requested]
+  H --> I[Check artifact and install on test device]
+  I --> J[Update handoff with evidence]
+```
+
+Verified workflow paths: .github/workflows/flutter-analysis.yml, build-apk.yml and deploy-web.yml. The web workflow file exists; its enabled state was not checked. Android-only is the approved deployment scope. Inspect workflow triggers before running; do not enable web deployment. Use repository-pinned Flutter/JDK versions. Typical local commands: flutter pub get; flutter analyze --fatal-infos --fatal-warnings; flutter test (where tests exist); flutter build apk --split-per-abi (if consistent with workflow). Report analyzer, APK build, installation and device acceptance separately. A successful commit is not a successful build.
+
+### QA checklist
+| Scenario | Expected |
+|---|---|
+| Change language and relogin | Saved account preference restored on same device |
+| Revoke driver | Session blocked/ended according to access watcher |
+| Sales2 historical date | No unauthorized historical access |
+| Partial customer payment | Outstanding and actual collection correct |
+| Partial supplier payment | Debt and cash out correct |
+| Driver returns 150 | Driver decreases, Admin increases, overall unchanged |
+| Select multiple History filters | Union of types, intersected with date/search |
+| Select historical day | Correct opening and closing, including prior movements |
+| Driver report submission | No duplicate actual ledger entry |
+| Egg tray average | Actual unit denominator |
+| Narrow Android display | No clipped filters or inaccessible actions |
+
+### Maintenance and evidence
+Keep the original pending queue above current. For every change record date, feature, commit SHA, analysis run/result, APK run/artifact, device test and remaining limitation. Never paste secrets, actual customer data or real balances into documentation. All numerical examples in this expanded guide are illustrative. This documentation update inspected selected source files and the repository tree, not every implementation, security rule, live Firestore record or device behavior.
