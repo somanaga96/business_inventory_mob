@@ -573,6 +573,12 @@ class _InventoryHomeState extends State<InventoryHome> {
   }
 
   @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => StreamBuilder<List<Product>>(
     stream: firebaseReady ? inventoryStream : null,
     builder: (context, snapshot) {
