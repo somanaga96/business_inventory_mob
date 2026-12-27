@@ -43,6 +43,14 @@ class InventoryController {
     return _query('range:$start:$end', () => _dataSource.watchTransactionsForRange(start, end));
   }
 
+  Stream<QuerySnapshot<Map<String, dynamic>>> productTransactions(String productId) =>
+      _query('product:$productId', () => _dataSource.watchProductTransactions(productId));
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> transactionsSince(DateTime date) {
+    final start = DateTime(date.year, date.month, date.day);
+    return _query('since:$start', () => _dataSource.watchTransactionsSince(start));
+  }
+
   void dispose() {
     _disposed = true;
     _products.dispose();
