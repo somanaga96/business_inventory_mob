@@ -58,8 +58,8 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
 
 class _CashFlowPageState extends State<CashFlowPage> {
   final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
-  late final settings = book.snapshots(includeMetadataChanges: true);
-  late final manual = book.collection('entries').snapshots(includeMetadataChanges: true);
+  late final settings = widget.controller.financialDocument(book);
+  late final manual = widget.controller.financialCollection(book.collection('entries'));
   late final transactions = widget.controller.transactions;
   String tab = 'Overview';
 
@@ -496,7 +496,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
         Card(color:primary,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Overall business cash (estimated)',style:TextStyle(color:Colors.white)),Text(money(balance),style:const TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.bold)),Text('Tracking since ${date(start)}',style:const TextStyle(color:Colors.white))]))),
         if(tab=='Overview') ...[
           Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>input('Add cash'),icon:const Icon(Icons.add),label:const Text('Add cash')),OutlinedButton.icon(onPressed:busy?null:()=>input('Withdraw cash'),icon:const Icon(Icons.remove),label:const Text('Withdraw cash'))]),
-          DriverLedgerPage(admin: true, overall: balance),
+          DriverLedgerPage(controller: widget.controller, admin: true, overall: balance),
         ],
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
         if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
@@ -658,7 +658,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           if(checks.isNotEmpty)Card(child:Column(children:[ListTile(title:const Text('Last verification'),subtitle:Text(time(checks.first['at'])!.toString())),metric('Actual cash',(checks.first['amount'] as num).toInt()),metric('Difference at verification',(checks.first['amount'] as num).toInt()-(checks.first['expected'] as num).toInt())])),
         ],
         if(!unavailable && tab=='Transactions')...[
-          Card(child: ExpansionTile(title: const Text('Driver transactions today'), children: [DriverLedgerPage(admin: true, category: 'All')])),
+          Card(child: ExpansionTile(title: const Text('Driver transactions today'), children: [DriverLedgerPage(controller: widget.controller, admin: true, category: 'All')])),
           Row(children:[IconButton(onPressed:current>0?()=>setState(()=>page=current-1):null,icon:const Icon(Icons.chevron_left)),Expanded(child:Text('Page ${current+1} of $pages',textAlign:TextAlign.center)),IconButton(onPressed:current+1<pages?()=>setState(()=>page=current+1):null,icon:const Icon(Icons.chevron_right))]),
           for(final e in selected.reversed.skip(current*25).take(25)) movementTile(e),
         ],
@@ -722,8 +722,8 @@ class CashBalanceBanner extends StatefulWidget {
 }
 class _CashBalanceBannerState extends State<CashBalanceBanner> {
   final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
-  late final settings = book.snapshots(includeMetadataChanges: true);
-  late final manual = book.collection('entries').snapshots(includeMetadataChanges: true);
+  late final settings = widget.controller.financialDocument(book);
+  late final manual = widget.controller.financialCollection(book.collection('entries'));
   late final transactions = widget.controller.transactions;
   Widget card(String value, String note, {bool negative = false}) {
     final color = negative ? Colors.red : const Color(0xFF22B573);
