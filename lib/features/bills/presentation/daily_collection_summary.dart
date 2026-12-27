@@ -20,6 +20,9 @@ class DailyCollectionSummary extends StatefulWidget {
 
 class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
   Timer? timer;
+  late final records = widget.controller.transactions;
+  late final cashEntries = FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true);
+  late final driverTransfers = FirebaseFirestore.instance.collection('cashBook').doc('driver').collection('transfers').snapshots(includeMetadataChanges: true);
   @override
   void initState() {
     super.initState();
@@ -37,7 +40,7 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
   Widget build(BuildContext context) {
     final date = widget.date ?? DateTime.now();
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: widget.controller.transactions,
+      stream: records,
       builder: (context, snapshot) {
         if (snapshot.hasError) return const Card(child: ListTile(title: Text('Unable to load collections')));
         if (!snapshot.hasData) return const LinearProgressIndicator();
@@ -117,7 +120,7 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
         ));
         if (!widget.includeDeductions) return summary();
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true),
+          stream: cashEntries,
           builder: (context, manual) {
             if (manual.hasError) return summary(warning: 'Unable to load deductions');
             if (!manual.hasData) return summary(warning: 'Loading deductions…');
@@ -134,7 +137,7 @@ class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
             final deductions = purchases + expenses + withdrawals;
             final error = Theme.of(context).colorScheme.error;
             return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance.collection('cashBook').doc('driver').collection('transfers').snapshots(includeMetadataChanges: true),
+              stream: driverTransfers,
               builder: (context, transfers) {
                 final handovers = (transfers.data?.docs ?? []).where((doc) {
                   final data = doc.data();
