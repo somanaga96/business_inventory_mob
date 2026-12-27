@@ -12,6 +12,17 @@ class CashSettlementPage extends StatefulWidget {
 class _CashSettlementPageState extends State<CashSettlementPage> {
   final register = FirebaseFirestore.instance.collection('cashSettlements');
   bool busy = false;
+  String? _queryKey;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _records;
+  Stream<QuerySnapshot<Map<String, dynamic>>> get records {
+    final key = widget.admin ? 'admin' : today;
+    if (_queryKey != key || _records == null) {
+      _queryKey = key;
+      final query = widget.admin ? register.orderBy('date', descending: true) : register.where('date', isEqualTo: key);
+      _records = query.snapshots(includeMetadataChanges: true);
+    }
+    return _records!;
+  }
   String get today {
     final now = DateTime.now();
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
@@ -118,11 +129,10 @@ class _CashSettlementPageState extends State<CashSettlementPage> {
 
   @override
   Widget build(BuildContext context) {
-    final query = widget.admin ? register.orderBy('date', descending: true) : register.where('date', isEqualTo: today);
     return Scaffold(
       appBar: AppBar(title: const Text('Cash settlement')),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: query.snapshots(includeMetadataChanges: true),
+        stream: records,
         builder: (context, snapshot) {
           if (snapshot.hasError) return const Center(child: Text('Unable to load settlements.'));
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
