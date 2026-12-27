@@ -1,4 +1,5 @@
 import '../../../app_exports.dart';
+import '../../../core/services/firestore_diagnostics.dart';
 import 'cash_flow_page.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -34,7 +35,8 @@ Map<String, dynamic> _totals(Map<String, dynamic> d) {
 }
 
 class DailyReconciliationPage extends StatefulWidget {
-  const DailyReconciliationPage({super.key, required this.admin});
+  const DailyReconciliationPage({super.key, required this.admin, this.diagnostics});
+  final FirestoreDiagnostics? diagnostics;
   final bool admin;
   @override
   State<DailyReconciliationPage> createState() => _DailyReconciliationPageState();
@@ -50,8 +52,10 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
   void _ensureStreams() {
     if (_streamKey == key) return;
     _streamKey = key;
-    _reportStream = reports.doc(key).snapshots(includeMetadataChanges: true);
-    _eventStream = reports.doc(key).collection('events').orderBy('at', descending: true).snapshots();
+    final report = reports.doc(key).snapshots(includeMetadataChanges: true);
+    _reportStream = widget.diagnostics?.watch('reconciliationReport', report) ?? report;
+    final events = reports.doc(key).collection('events').orderBy('at', descending: true).snapshots();
+    _eventStream = widget.diagnostics?.watch('reconciliationEvents', events) ?? events;
   }
   Stream<DocumentSnapshot<Map<String, dynamic>>> get reportStream {
     _ensureStreams();
@@ -195,9 +199,15 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
     final db = FirebaseFirestore.instance;
     final book = db.collection('cashBook').doc('main');
     const options = GetOptions(source: Source.server);
+    widget.diagnostics?.record('reconciliationSettings', 'get', owner: 'Daily Reconciliation');
     final settings = (await book.get(options)).data();
+    widget.diagnostics?.record('reconciliationSettings', 'serverSnapshot', reads: 1, owner: 'Daily Reconciliation');
+    widget.diagnostics?.record('reconciliationTransactions', 'get', owner: 'Daily Reconciliation');
     final docs = (await db.collection('transactions').get(options)).docs;
+    widget.diagnostics?.record('reconciliationTransactions', 'serverSnapshot', reads: docs.isEmpty ? 1 : docs.length, documents: docs.length, owner: 'Daily Reconciliation');
+    widget.diagnostics?.record('reconciliationManual', 'get', owner: 'Daily Reconciliation');
     final manual = (await book.collection('entries').get(options)).docs;
+    widget.diagnostics?.record('reconciliationManual', 'serverSnapshot', reads: manual.isEmpty ? 1 : manual.length, documents: manual.length, owner: 'Daily Reconciliation');
     final from = DateTime(selected.year, selected.month, selected.day);
     final until = DateTime(selected.year, selected.month, selected.day + 1);
     final now = DateTime.now();
