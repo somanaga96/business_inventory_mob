@@ -108,6 +108,24 @@ class _DriverLedgerPageState extends State<DriverLedgerPage> {
               }
               continue;
             }
+            if (d['type'] == 'Purchase') {
+              final payments = d['supplierPayments'];
+              if (payments is List) {
+                for (final payment in payments.whereType<Map>()) {
+                  final date = payment['date'];
+                  final amount = payment['paise'];
+                  if (payment['paidFrom'] != 'Driver' || date is! Timestamp || amount is! num || amount <= 0) continue;
+                  final paidAt = date.toDate();
+                  if (paidAt.isAfter(now)) continue;
+                  final row = (at: paidAt, label: '${d['party'] ?? 'Supplier'} · Supplier repayment', amount: -amount.round());
+                  if (!paidAt.isBefore(cutoff.toDate())) {
+                    rows.add(row);
+                  } else if (!paidAt.isBefore(start) && paidAt.isBefore(end)) {
+                    beforeSetup.add(row);
+                  }
+                }
+              }
+            }
             if (at.isAfter(now)) continue;
             final paid = d['type'] == 'Expense' && d['expensePaidByDriver'] == true
                 ? (((d['quantity'] as num?) ?? 1) * ((d['unitPrice'] as num?) ?? 0) * 100).round()
