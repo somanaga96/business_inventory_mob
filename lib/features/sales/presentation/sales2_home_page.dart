@@ -176,11 +176,15 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
             ),
           ListTile(leading: const Icon(Icons.fact_check_outlined), title: const Text('Daily Driver Report'), onTap: () {
             Navigator.pop(context);
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: SafeArea(child: DailyReconciliationPage(admin: false)))));
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: SafeArea(child: DailyReconciliationPage(admin: false, diagnostics: widget.controller.diagnostics)))));
           }),
           ListTile(leading: const Icon(Icons.file_upload_outlined), title: const Text('Share diagnostic report'), onTap: () async {
             Navigator.pop(context);
-            await shareFirestoreDiagnostics(widget.controller.diagnostics);
+            try {
+              await shareFirestoreDiagnostics(widget.controller.diagnostics);
+            } catch (_) {
+              if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('Unable to export diagnostics')));
+            }
           }),
           const Divider(),
           const ListTile(leading: Icon(Icons.translate), title: Text('Product name language')),
