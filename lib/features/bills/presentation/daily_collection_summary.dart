@@ -21,8 +21,8 @@ class DailyCollectionSummary extends StatefulWidget {
 class _DailyCollectionSummaryState extends State<DailyCollectionSummary> {
   Timer? timer;
   late final records = widget.controller.transactions;
-  late final cashEntries = FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries').snapshots(includeMetadataChanges: true);
-  late final driverTransfers = FirebaseFirestore.instance.collection('cashBook').doc('driver').collection('transfers').snapshots(includeMetadataChanges: true);
+  late final cashEntries = widget.controller.financialCollection(FirebaseFirestore.instance.collection('cashBook').doc('main').collection('entries'));
+  late final driverTransfers = widget.controller.financialCollection(FirebaseFirestore.instance.collection('cashBook').doc('driver').collection('transfers'));
   @override
   void initState() {
     super.initState();
