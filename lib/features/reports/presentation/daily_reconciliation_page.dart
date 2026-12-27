@@ -44,6 +44,23 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
   final reports = FirebaseFirestore.instance.collection('driverDailyReports');
   DateTime selected = DateTime.now();
   bool busy = false;
+  String? _streamKey;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _reportStream;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _eventStream;
+  void _ensureStreams() {
+    if (_streamKey == key) return;
+    _streamKey = key;
+    _reportStream = reports.doc(key).snapshots(includeMetadataChanges: true);
+    _eventStream = reports.doc(key).collection('events').orderBy('at', descending: true).snapshots();
+  }
+  Stream<DocumentSnapshot<Map<String, dynamic>>> get reportStream {
+    _ensureStreams();
+    return _reportStream!;
+  }
+  Stream<QuerySnapshot<Map<String, dynamic>>> get eventStream {
+    _ensureStreams();
+    return _eventStream!;
+  }
   Timer? dayTimer;
 
   @override
@@ -82,7 +99,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
   }
 
   Future<void> edit(Map<String, dynamic>? old) async {
-    if (widget.admin || !today) {
+    if (busy || widget.admin || !today) {
       return;
     }
     final reportDate = _date(selected);
@@ -325,7 +342,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
     ])),
     Expanded(child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       key: ValueKey(key),
-      stream: reports.doc(key).snapshots(includeMetadataChanges: true),
+      stream: reportStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Text('Unable to load report: ${snapshot.error}');
@@ -360,7 +377,7 @@ class _DailyReconciliationPageState extends State<DailyReconciliationPage> {
           if (widget.admin) OutlinedButton(onPressed: busy ? null : () => share(data), child: const Text('Share PDF')),
           Card(child: ExpansionTile(title: const Text('Revision history'), leading: const Icon(Icons.history), children: [
           StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
-            stream: reports.doc(key).collection('events').orderBy('at', descending: true).snapshots(),
+            stream: eventStream,
             builder: (context, history) {
               if (history.hasError) {
                 return Text('History unavailable: ${history.error}');
