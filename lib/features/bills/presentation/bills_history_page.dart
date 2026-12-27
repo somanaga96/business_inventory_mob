@@ -1070,7 +1070,7 @@ class _BillsHistoryState extends State<BillsHistory> {
     ),
   );
   Widget oldCreditCollections() => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: FirebaseFirestore.instance.collection('transactions').snapshots(includeMetadataChanges: true),
+    stream: widget.controller.financialCollection(FirebaseFirestore.instance.collection('transactions')),
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return const Text('Could not load credit collections.');
