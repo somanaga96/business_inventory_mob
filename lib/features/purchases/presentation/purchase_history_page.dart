@@ -26,6 +26,17 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   int tab = 0;
   int paymentFilter = 0;
   final searchController = TextEditingController();
+  bool _editingMovement = false;
+  DateTime? _queryFrom, _queryTo;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _records;
+  Stream<QuerySnapshot<Map<String, dynamic>>> get records {
+    if (_records == null || _queryFrom != from || _queryTo != to) {
+      _queryFrom = from;
+      _queryTo = to;
+      _records = widget.controller.transactionsForRange(from, to);
+    }
+    return _records!;
+  }
 
   @override
   void dispose() {
@@ -150,6 +161,9 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
   ) async {
     final data = doc.data();
+    if (_editingMovement) return;
+    _editingMovement = true;
+    try {
     final expense = _isExpense(data);
     bool driverPaid = data['expensePaidByDriver'] == true;
     final purchase = _isPurchase(data);
@@ -396,13 +410,16 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
           if (mounted) {
             ScaffoldMessenger.of(
               context,
-            ).showSnackBar(SnackBar(content: Text(error.toString())));
+            ).showSnackBar(SnackBar(content: Text(error is FirebaseException && error.code == 'resource-exhausted' ? 'Firestore quota reached. Refresh and verify the record before retrying after the quota resets.' : error.toString())));
           }
         }
       }
     }
     for (final controller in [description, quantity, price, totalAmount, party, city, note, initialPaid, driverAmount]) {
       controller.dispose();
+    }
+    } finally {
+      _editingMovement = false;
     }
   }
 
@@ -766,7 +783,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   Widget build(
     BuildContext context,
   ) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: widget.controller.transactionsForRange(from, to),
+    stream: records,
     builder: (context, snapshot) {
       final docs =
           (snapshot.data?.docs ?? []).where((doc) {
