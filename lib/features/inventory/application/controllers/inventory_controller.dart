@@ -14,7 +14,22 @@ class InventoryController {
 
   final _queries = <String, _SessionReplay<QuerySnapshot<Map<String, dynamic>>>>{};
   late final _products = _SessionReplay<List<Product>>(_dataSource.watchProducts);
+  final _documents = <String, _SessionReplay<DocumentSnapshot<Map<String, dynamic>>>>{};
   bool _disposed = false;
+
+  Stream<DocumentSnapshot<Map<String, dynamic>>> financialDocument(DocumentReference<Map<String, dynamic>> ref) {
+    if (_disposed) return Stream.error(StateError('Inventory session closed'));
+    return _documents.putIfAbsent(ref.path, () => _SessionReplay(() => ref.snapshots(includeMetadataChanges: true))).stream;
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> financialCollection(CollectionReference<Map<String, dynamic>> ref) =>
+      _query('financial:${ref.path}', () => ref.snapshots(includeMetadataChanges: true));
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> get supplierPurchases =>
+      _query('supplierPurchases', () => FirebaseFirestore.instance.collection('transactions').where('type', isEqualTo: 'Purchase').snapshots(includeMetadataChanges: true));
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> get creditSales =>
+      _query('creditSales', () => FirebaseFirestore.instance.collection('transactions').where('isCredit', isEqualTo: true).snapshots());
 
   Stream<List<Product>> get products => _products.stream;
   Stream<QuerySnapshot<Map<String, dynamic>>> _query(
@@ -58,6 +73,10 @@ class InventoryController {
       query.dispose();
     }
     _queries.clear();
+    for (final document in _documents.values) {
+      document.dispose();
+    }
+    _documents.clear();
   }
 
   Future<int> nextBillSequence(DateTime date) =>
