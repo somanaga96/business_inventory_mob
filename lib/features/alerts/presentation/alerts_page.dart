@@ -194,7 +194,16 @@ class _ImportantProducts extends StatefulWidget {
 }
 
 class _ImportantProductsState extends State<_ImportantProducts> {
-  late final records = widget.controller.transactions;
+  DateTime? _queryFrom, _queryTo;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _records;
+  Stream<QuerySnapshot<Map<String, dynamic>>> recordsFor(DateTime from, DateTime to) {
+    if (_records == null || _queryFrom != from || _queryTo != to) {
+      _queryFrom = from;
+      _queryTo = to;
+      _records = widget.controller.transactionsForRange(from, to);
+    }
+    return _records!;
+  }
   int period = 7, limit = 10, target = 3;
   DateTimeRange? custom;
   String category = 'All', status = 'All', priority = 'High sales + high profit', sort = 'Gross profit', query = '';
@@ -241,7 +250,7 @@ class _ImportantProductsState extends State<_ImportantProducts> {
         filter('Target stock days', '$target', ['1', '3', '5', '7', '14'], (v) => setState(() => target = int.parse(v))),
       ]),
       StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: records,
+        stream: recordsFor(from, end),
         builder: (context, snapshot) {
           if (snapshot.hasError) return const Text('Unable to load sales history');
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
@@ -249,7 +258,7 @@ class _ImportantProductsState extends State<_ImportantProducts> {
           final catalog = {for (final p in widget.products) p.id: p};
           for (final doc in snapshot.data!.docs) {
             final d = doc.data();
-            if (d['type'] != 'sale') continue;
+            if ('${d['type']}'.toLowerCase() != 'sale') continue;
             final stamp = d['transactionDate'] ?? d['createdAt'];
             if (stamp is! Timestamp) continue;
             final date = stamp.toDate();
