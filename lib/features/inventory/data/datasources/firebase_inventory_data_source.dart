@@ -129,6 +129,14 @@ class FirebaseInventoryDataSource {
         .snapshots();
   }
 
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchProductTransactions(String productId) =>
+      _firestore.collection('transactions').where('productId', isEqualTo: productId).snapshots();
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchTransactionsSince(DateTime date) =>
+      _firestore.collection('transactions')
+          .where('transactionDate', isGreaterThanOrEqualTo: Timestamp.fromDate(DateTime(date.year, date.month, date.day)))
+          .snapshots();
+
   Future<int> nextBillSequence(DateTime date) async {
     final start = DateTime(date.year, date.month, date.day);
     final end = start.add(const Duration(days: 1));
