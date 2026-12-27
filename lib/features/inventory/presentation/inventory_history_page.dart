@@ -176,7 +176,7 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
         ),
         const SizedBox(height: 12),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: widget.controller.transactions,
+          stream: widget.controller.transactionsSince(selectedDate),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return const Card(
