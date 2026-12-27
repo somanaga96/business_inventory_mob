@@ -304,3 +304,8 @@ Verified workflow paths: .github/workflows/flutter-analysis.yml, build-apk.yml a
 
 ### Maintenance and evidence
 Keep the original pending queue above current. For every change record date, feature, commit SHA, analysis run/result, APK run/artifact, device test and remaining limitation. Never paste secrets, actual customer data or real balances into documentation. All numerical examples in this expanded guide are illustrative. This documentation update inspected selected source files and the repository tree, not every implementation, security rule, live Firestore record or device behavior.
+
+## 9. Important Products (2026-12-27)
+- Admin Alerts now includes Stock alerts and Important products. Existing stock alerts retained. Code commits eea1ce2ca6104c704427511e623bc165d540d55e and 665ef18b6d50ac3350e82cebbd38a8e3c6a626b4.
+- Default last seven days, top ten, high sales plus high gross profit. Top 25% of selling products per category; volume in trays where configured, otherwise units. Profit uses saved sale-time mrp and saleValue; unknown costs excluded from profit ranking. Only sales linked to current catalog IDs included. Date presets/custom range, category, stock status, priority, search, sorting and configurable global target days (default three). Suggested purchase rounds up to full trays where applicable. Read-only, no schema changes.
+- Strict analyzer workflow configured; result not yet confirmed, APK/device tests pending. Verify ranking, missing costs, dates, narrow screen and stock suggestions. Per-category target persistence and legacy name-only matching are not implemented.
