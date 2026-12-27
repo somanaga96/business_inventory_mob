@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../core/services/firestore_diagnostics.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -6,15 +7,20 @@ import '../../domain/models/product.dart';
 import 'product_catalog_cache.dart';
 
 class FirebaseInventoryDataSource {
-  FirebaseInventoryDataSource({FirebaseFirestore? firestore})
+  FirebaseInventoryDataSource({FirebaseFirestore? firestore, this.diagnostics})
     : _firestore = firestore ?? FirebaseFirestore.instance;
   final FirebaseFirestore _firestore;
+  final FirestoreDiagnostics? diagnostics;
   final ProductCatalogCache _catalogCache = ProductCatalogCache();
 
   Stream<List<Product>> watchProducts() async* {
     final cachedProducts = await _catalogCache.read();
-    if (cachedProducts.isNotEmpty) yield cachedProducts;
-    await for (final snapshot in _firestore.collection('inventory').snapshots()) {
+    if (cachedProducts.isNotEmpty) {
+      diagnostics?.record('inventory', 'diskCache', documents: cachedProducts.length);
+      yield cachedProducts;
+    }
+    final source = _firestore.collection('inventory').snapshots();
+    await for (final snapshot in diagnostics?.watch('inventory', source) ?? source) {
       final products = snapshot.docs.map(Product.fromFirestore).toList();
       // Do not replace a saved catalogue with an empty offline Firestore cache.
       if (products.isEmpty && cachedProducts.isNotEmpty && snapshot.metadata.isFromCache) {
@@ -141,6 +147,7 @@ class FirebaseInventoryDataSource {
     final start = DateTime(date.year, date.month, date.day);
     final end = start.add(const Duration(days: 1));
     QuerySnapshot<Map<String, dynamic>> snapshot;
+    diagnostics?.record('billSequence', 'get');
     try {
       snapshot = await _firestore
           .collection('transactions')
@@ -150,7 +157,9 @@ class FirebaseInventoryDataSource {
           )
           .where('transactionDate', isLessThan: Timestamp.fromDate(end))
           .get();
+      diagnostics?.record('billSequence', snapshot.metadata.isFromCache ? 'sdkCache' : 'serverSnapshot', reads: snapshot.metadata.isFromCache ? 0 : (snapshot.docs.isEmpty ? 1 : snapshot.docs.length), documents: snapshot.docs.length);
     } catch (_) {
+      diagnostics?.record('billSequence', 'error');
       // A new device without cached orders can still issue an offline bill.
       // Document IDs remain unique even if the displayed sequence is reused.
       return 1;
