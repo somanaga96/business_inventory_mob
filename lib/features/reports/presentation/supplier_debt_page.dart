@@ -18,7 +18,8 @@ int _paid(Map<String, dynamic> d) {
 int _due(Map<String, dynamic> d) => _purchaseValue(d) - _paid(d);
 
 class SupplierDebtPage extends StatefulWidget {
-  const SupplierDebtPage({super.key, this.purchaseId});
+  const SupplierDebtPage({super.key, this.purchaseId, this.controller});
+  final InventoryController? controller;
   final String? purchaseId;
   @override
   State<SupplierDebtPage> createState() => _SupplierDebtPageState();
@@ -26,6 +27,7 @@ class SupplierDebtPage extends StatefulWidget {
 
 class _SupplierDebtPageState extends State<SupplierDebtPage> {
   final collection = FirebaseFirestore.instance.collection('transactions');
+  late final records = widget.controller?.supplierPurchases ?? collection.where('type', isEqualTo: 'Purchase').snapshots(includeMetadataChanges: true);
   String query = '';
   String city = '';
   late int status = widget.purchaseId != null ? 2 : 0;
@@ -151,7 +153,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: collection.where('type', isEqualTo: 'Purchase').snapshots(includeMetadataChanges: true),
+    stream: records,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return const Center(child: Text('Unable to load supplier debt.'));
