@@ -1,4 +1,5 @@
 import '../../../app_exports.dart';
+import '../../../core/services/firestore_diagnostics_page.dart';
 import '../../bills/presentation/bills_page.dart';
 import '../../bills/presentation/bills_history_page.dart';
 import '../../bills/presentation/debt_page.dart';
@@ -45,6 +46,7 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    widget.controller.diagnostics.module = const ['Orders','Inventory','History','Credit'][tab];
     final categories = widget.products.map((p) => p.category.trim()).where((c) => c.isNotEmpty).toSet().toList()..sort();
     final selectedCategory = categories.contains(category) ? category : null;
     final scheme = Theme.of(context).colorScheme;
@@ -175,6 +177,10 @@ class _Sales2HomePageState extends State<Sales2HomePage> {
           ListTile(leading: const Icon(Icons.fact_check_outlined), title: const Text('Daily Driver Report'), onTap: () {
             Navigator.pop(context);
             Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: SafeArea(child: DailyReconciliationPage(admin: false)))));
+          }),
+          ListTile(leading: const Icon(Icons.file_upload_outlined), title: const Text('Share diagnostic report'), onTap: () async {
+            Navigator.pop(context);
+            await shareFirestoreDiagnostics(widget.controller.diagnostics);
           }),
           const Divider(),
           const ListTile(leading: Icon(Icons.translate), title: Text('Product name language')),
