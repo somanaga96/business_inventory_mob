@@ -3,6 +3,15 @@ import 'dart:math' as math;
 import 'package:excel_plus/excel_plus.dart' as xlsx;
 import 'package:pdf/widgets.dart' as pw;
 
+typedef _Totals = ({int quantity, double value, double cost, int missing});
+
+_Totals _add(_Totals? a, _Totals b) => (
+  quantity: (a?.quantity ?? 0) + b.quantity,
+  value: (a?.value ?? 0) + b.value,
+  cost: (a?.cost ?? 0) + b.cost,
+  missing: (a?.missing ?? 0) + b.missing,
+);
+
 class CumulativeHistoryPage extends StatefulWidget {
   const CumulativeHistoryPage({super.key, required this.controller, required this.products, this.showAmounts = true, this.todayOnly = false, this.language});
   final bool showAmounts;
@@ -53,6 +62,20 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
   String averagePrice(int quantity, double value) =>
       quantity > 0 ? (value / quantity).toStringAsFixed(2) : '—';
 
+  String costText(_Totals t) => t.missing > 0 ? 'Unknown' : t.cost.toStringAsFixed(2);
+  String buyAverage(_Totals t) => t.missing > 0 ? 'Unknown' : averagePrice(t.quantity, t.cost);
+  String profitText(_Totals t) => t.missing > 0 ? 'Unknown' : (t.value - t.cost).toStringAsFixed(2);
+  String marginText(_Totals t) => t.missing > 0 || t.value <= 0 ? '—' : ((t.value - t.cost) / t.value * 100).toStringAsFixed(2);
+  Widget metric(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: Theme.of(context).textTheme.bodySmall), Text(value, style: const TextStyle(fontWeight: FontWeight.w700))]);
+  Widget summary(_Totals t) => Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 24, runSpacing: 12, children: [metric('Buying cost', costText(t)), metric('Gross profit', profitText(t)), metric('Margin %', marginText(t)), if (t.missing > 0) Text('${t.missing} sales records missing historical cost')]));
+  Widget productCard(String name, _Totals t, int? traySize) => ExpansionTile(
+    key: PageStorageKey(name),
+    title: Text(name),
+    subtitle: Text(quantityLabel(t.quantity, traySize)),
+    trailing: Row(mainAxisSize: MainAxisSize.min, children: [Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [Text(t.value.toStringAsFixed(2)), Text('Profit: ${profitText(t)}', style: Theme.of(context).textTheme.bodySmall)]), const Icon(Icons.unfold_more)]),
+    children: [Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 24, runSpacing: 12, children: [metric('Avg. buy / unit', buyAverage(t)), metric('Avg. sell / unit', averagePrice(t.quantity, t.value)), metric('Buying cost', costText(t)), metric('Sales', t.value.toStringAsFixed(2)), metric('Gross profit', profitText(t)), metric('Margin %', marginText(t))]))],
+  );
+
   Future<void> export(List<List<String>> rows, String period) async {
     final format = await showModalBottomSheet<String>(context: context, builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [for (final item in ['PDF', 'Excel', 'CSV']) ListTile(title: Text(item), onTap: () => Navigator.pop(ctx, item))])));
     if (format == null || !mounted) return;
@@ -88,7 +111,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
       if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
       final today = DateTime.now();
       final traySizes = <String, int>{};
-      final grouped = <String, Map<String, ({int quantity, double value})>>{};
+      final grouped = <String, Map<String, _Totals>>{};
       for (final doc in snapshot.data?.docs ?? []) {
         final data = doc.data();
         final stamp = data['transactionDate'] ?? data['createdAt'];
@@ -115,7 +138,9 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
         final quantity = (data['quantity'] as num?)?.toInt() ?? 0;
         final price = widget.showAmounts ? ((data['unitPrice'] as num?)?.toDouble() ?? 0) : 0.0;
         final old = grouped.putIfAbsent(key, () => {})[keyProduct];
-        grouped[key]![keyProduct] = (quantity: (old?.quantity ?? 0) + quantity, value: (old?.value ?? 0) + quantity * price);
+        final historicalCost = data['mrp'];
+        final known = historicalCost is num && historicalCost.isFinite && historicalCost > 0;
+        grouped[key]![keyProduct] = _add(old, (quantity: quantity, value: quantity * price, cost: widget.showAmounts && known ? quantity * historicalCost.toDouble() : 0.0, missing: widget.showAmounts && !known ? 1 : 0));
       }
       final dates = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
       final monthTotal = grouped.values.fold<double>(
@@ -126,8 +151,9 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
               (dailyTotal, item) => dailyTotal + item.value,
             ),
       );
-      final products = <String, ({int quantity, double value})>{};
-      for (final items in grouped.values) { for (final e in items.entries) { final old = products[e.key]; products[e.key] = (quantity: (old?.quantity ?? 0) + e.value.quantity, value: (old?.value ?? 0) + e.value.value); } }
+      final products = <String, _Totals>{};
+      for (final items in grouped.values) { for (final e in items.entries) { final old = products[e.key]; products[e.key] = _add(old, e.value); } }
+      final monthStats = products.values.fold<_Totals>((quantity: 0, value: 0.0, cost: 0.0, missing: 0), _add);
       final useQuantity = quantityMetric || !widget.showAmounts;
       final ranked = products.entries.where((e) => e.key.toLowerCase().contains(search.trim().toLowerCase())).toList()..sort((a,b) => useQuantity ? (b.value.quantity / (traySizes[b.key] ?? 1)).compareTo(a.value.quantity / (traySizes[a.key] ?? 1)) : b.value.value.compareTo(a.value.value));
       final pageCount = math.max(1, (ranked.length / 25).ceil());
@@ -135,12 +161,12 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
       final daily = <String,double>{for (final d in dates.reversed) d: grouped[d]!.values.fold<double>(0, (v,e) => v + (useQuantity ? e.quantity : e.value))};
       final productValues = <String,double>{for (final e in ranked) e.key: useQuantity ? e.value.quantity / (traySizes[e.key] ?? 1) : e.value.value};
       final period = widget.todayOnly ? 'Today' : '${month.month}/${month.year}';
-      final rows = <List<String>>[['Date','Product','Quantity (units)','Tray quantity',if (widget.showAmounts) 'Avg. price per unit',if (widget.showAmounts) 'Sales amount'], for (final d in dates) for (final e in grouped[d]!.entries) if (e.key.toLowerCase().contains(search.trim().toLowerCase())) [d,e.key,e.value.quantity.toString(),if (traySizes.containsKey(e.key)) quantityLabel(e.value.quantity, traySizes[e.key]) else '',if (widget.showAmounts) averagePrice(e.value.quantity, e.value.value),if (widget.showAmounts) e.value.value.toStringAsFixed(2)]];
+      final rows = <List<String>>[['Date','Product','Quantity (units)','Tray quantity',if (widget.showAmounts) 'Avg. price per unit',if (widget.showAmounts) 'Sales amount',if (widget.showAmounts) ...['Avg. buy price','Buying cost','Gross profit','Margin %','Missing cost records']], for (final d in dates) for (final e in grouped[d]!.entries) if (e.key.toLowerCase().contains(search.trim().toLowerCase())) [d,e.key,e.value.quantity.toString(),if (traySizes.containsKey(e.key)) quantityLabel(e.value.quantity, traySizes[e.key]) else '',if (widget.showAmounts) averagePrice(e.value.quantity, e.value.value),if (widget.showAmounts) e.value.value.toStringAsFixed(2),if (widget.showAmounts) ...[buyAverage(e.value),costText(e.value),profitText(e.value),marginText(e.value),e.value.missing.toString()]]];
       return ResponsivePage(children: [
         const Text('Sales order cumulative', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         const Text('Daily totals grouped by product. Product charts and tables use trays where applicable. Daily trend uses total individual units.', style: TextStyle(color: Color(0xFF8493AD))),
-        if (widget.showAmounts) const Text('Avg. price is per unit, not per tray.'),
+        if (widget.showAmounts) const Text('Average buy and sell prices are per unit. Buying cost is historical cost of goods sold.'),
         if (widget.todayOnly)
           ListTile(leading: const Icon(Icons.today), title: Text('Today - ${today.day.toString().padLeft(2, '0')}/${today.month.toString().padLeft(2, '0')}/${today.year}'))
         else Row(children: [
@@ -150,7 +176,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
         ]),
         const SizedBox(height: 12),
         if (widget.showAmounts) Card(
-          child: ListTile(
+          child: Column(children: [ListTile(
             leading: const Icon(Icons.calendar_month_outlined),
             title: const Text(
               'Overall month total',
@@ -161,7 +187,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
               'Rs ${monthTotal.toStringAsFixed(2)}',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
-          ),
+          ), summary(monthStats)]),
         ),
         const SizedBox(height: 8),
         if (dates.isEmpty) const Card(child: ListTile(title: Text('No transactions found.'))),
@@ -174,7 +200,18 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
           OutlinedButton.icon(onPressed: rows.length <= 1 ? null : () => export(rows, period), icon: const Icon(Icons.download), label: const Text('Export monthly product details')),
           if (view == 'Table') ...[
             Row(children: [IconButton(onPressed: currentPage > 0 ? () => setState(() => page = currentPage - 1) : null, icon: const Icon(Icons.chevron_left)), Expanded(child: Text('Page ${currentPage + 1} of $pageCount · ${ranked.length} products', textAlign: TextAlign.center)), IconButton(onPressed: currentPage + 1 < pageCount ? () => setState(() => page = currentPage + 1) : null, icon: const Icon(Icons.chevron_right))]),
-            SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: const [DataColumn(label: Text('Product')),DataColumn(label: Text('Qty / trays')),DataColumn(label: Text('Avg. price')),DataColumn(label: Text('Sales'))], rows: [for (final e in ranked.skip(currentPage * 25).take(25)) DataRow(cells: [DataCell(Text(e.key)),DataCell(Text(quantityLabel(e.value.quantity, traySizes[e.key]))),DataCell(Text(averagePrice(e.value.quantity, e.value.value))),DataCell(Text(e.value.value.toStringAsFixed(2)))])])),
+            Card(child: Column(children: [
+              const Padding(padding: EdgeInsets.all(12), child: Row(children: [Expanded(child: Text('Product / Qty')), Expanded(child: Text('Buy / Sell avg.', textAlign: TextAlign.end)), Expanded(child: Text('Buy / Sell total', textAlign: TextAlign.end))])),
+              for (final e in ranked.skip(currentPage * 25).take(25)) ...[
+                const Divider(height: 1),
+                Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(e.key), Text(quantityLabel(e.value.quantity, traySizes[e.key]), style: Theme.of(context).textTheme.bodySmall)])),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text(buyAverage(e.value)), Text(averagePrice(e.value.quantity, e.value.value), style: const TextStyle(fontWeight: FontWeight.bold))])),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text(costText(e.value)), Text(e.value.value.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold))])),
+                ])),
+              ],
+            ])),
+
           ],
           if (view == 'Bar' || view == 'Pie') Wrap(spacing: 6, children: [for (final n in [5,10,20]) ChoiceChip(label: Text('Top $n'), selected: limit == n, onSelected: (_) => setState(() => limit = n))]),
           if (view == 'Bar' || view == 'Pie' || view == 'Trend') _CumulativeChart(mode: view, values: view == 'Trend' ? daily : productValues, limit: limit, quantity: useQuantity, traySizes: view == 'Trend' ? const {} : traySizes),
@@ -184,15 +221,17 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
             0,
             (totalAmount, item) => totalAmount + item.value,
           );
+          final stats = grouped[date]!.values.fold<_Totals>((quantity: 0, value: 0.0, cost: 0.0, missing: 0), _add);
           return Card(child: ExpansionTile(
-            initiallyExpanded: widget.todayOnly,
+            key: PageStorageKey(date),
+            initiallyExpanded: widget.todayOnly || date == dates.first,
             title: Text(date, style: const TextStyle(fontWeight: FontWeight.w800)),
             trailing: widget.showAmounts ? Text(
               'Rs ${dailyTotal.toStringAsFixed(2)}',
               style: const TextStyle(fontWeight: FontWeight.w800),
             ) : null,
             children: [
-          SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
+          if (widget.showAmounts) ...[summary(stats), for (final e in grouped[date]!.entries) productCard(e.key, e.value, traySizes[e.key]), Padding(padding: const EdgeInsets.all(12), child: Text('Total quantity: ${stats.quantity} units'))] else SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
             columns: [const DataColumn(label: Text('Name')), const DataColumn(label: Text('Qty / trays')), if (widget.showAmounts) const DataColumn(label: Text('Avg. price')), if (widget.showAmounts) const DataColumn(label: Text('Amount'))],
             rows: [
               ...grouped[date]!.entries.map((e) => DataRow(cells: [DataCell(Text(e.key)), DataCell(Text(quantityLabel(e.value.quantity, traySizes[e.key]))), if (widget.showAmounts) DataCell(Text(averagePrice(e.value.quantity, e.value.value))), if (widget.showAmounts) DataCell(Text('Rs ${e.value.value.toStringAsFixed(2)}'))])),
