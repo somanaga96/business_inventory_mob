@@ -348,3 +348,5 @@ Keep the original pending queue above current. For every change record date, fea
 
 ### Sales cumulative UI (30 Dec 2026)
 Admin cumulative sales uses historical sale `mrp` for weighted average buying cost, gross profit and margin; missing cost is Unknown. Daily Design 1 uses compact numbered cards, one expanded product per day, signed profit colors, Indian amount grouping, singular tray labels and percentage margins. Purchase FAB hidden on cumulative tab. Monthly compact table and exports retained; no new Firestore queries. Strict analyzer and device verification pending.
+
+- Daily cumulative date cards now show buying cost, sales, gross profit and margin in the collapsed header (Design 2 without progress line). Expanded product details retain Design 1. Monthly progress indicator unchanged. No new queries or financial formula changes. CI/device verification pending.
