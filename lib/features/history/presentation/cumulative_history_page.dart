@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:excel_plus/excel_plus.dart' as xlsx;
 import 'package:pdf/widgets.dart' as pw;
 
+typedef _Deduction = ({String label, bool loss, int paise, bool known});
+
 typedef _Totals = ({int quantity, double value, double cost, int missing});
 
 _Totals _add(_Totals? a, _Totals b) => (
@@ -99,21 +101,56 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
     ],
   );
 
-  Widget summary(_Totals t) => Padding(
+  int deductionTotal(List<_Deduction> entries, bool loss) => entries.where((e) => e.loss == loss).fold<int>(0, (v, e) => v + e.paise);
+
+  Widget netSummary(_Totals t, List<_Deduction> entries) {
+    final known = t.missing == 0 && entries.every((e) => e.known);
+    final net = ((t.value - t.cost) * 100).round() / 100 - (deductionTotal(entries, false) + deductionTotal(entries, true)) / 100;
+    final color = !known ? Theme.of(context).colorScheme.onSurfaceVariant : net < 0 ? Colors.redAccent : Colors.green;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        Expanded(child: metric(known && net < 0 ? 'Net loss' : 'Net profit', known ? money(net) : 'Unknown', color: color)),
+        Expanded(child: metric('Net margin', known && t.value > 0 ? '${(net / t.value * 100).toStringAsFixed(2)}%' : '—', color: color)),
+      ]),
+    );
+  }
+
+  String deductionText(List<_Deduction> entries, bool loss) => entries.any((e) => e.loss == loss && !e.known) ? 'Unknown' : money(-deductionTotal(entries, loss) / 100);
+
+  Widget summary(_Totals t, List<_Deduction> entries) => Padding(
     padding: const EdgeInsets.all(12),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      metric('Total sales', money(t.value)),
-      const SizedBox(height: 12),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: metric('Buy cost', displayCost(t))),
+      Row(children: [
+        Expanded(child: metric('Buying cost', displayCost(t))),
         Expanded(child: metric('Gross profit', displayProfit(t), color: profitColor(t))),
-        Expanded(child: metric('Margin', displayMargin(t), color: profitColor(t))),
       ]),
-      const SizedBox(height: 10),
-      if (t.missing == 0 && t.value > 0)
-        LinearProgressIndicator(value: ((t.value - t.cost) / t.value).clamp(0.0, 1.0).toDouble(), color: profitColor(t), minHeight: 4),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: metric('Expenses', deductionText(entries, false), color: Colors.redAccent)),
+        Expanded(child: metric('Loss / Stolen', deductionText(entries, true), color: Colors.redAccent)),
+      ]),
+      const SizedBox(height: 12),
+      netSummary(t, entries),
       if (t.missing > 0) Text('${t.missing} sales records missing historical cost'),
     ]),
+  );
+
+  Widget deductionTile(String date, List<_Deduction> entries) => ExpansionTile(
+    key: PageStorageKey('deductions-$date'),
+    dense: true,
+    tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+    title: const Text('Expenses & losses'),
+    subtitle: Text(entries.any((e) => !e.known) ? 'Unknown' : money(-(deductionTotal(entries, false) + deductionTotal(entries, true)) / 100), style: const TextStyle(color: Colors.redAccent)),
+    childrenPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    children: [
+      for (final e in entries.where((e) => !e.loss)) detailLine(e.label, e.known ? money(e.paise / 100) : 'Unknown'),
+      detailLine('Total expenses', deductionText(entries, false), color: Colors.redAccent),
+      const Divider(),
+      for (final e in entries.where((e) => e.loss)) detailLine(e.label, e.known ? money(e.paise / 100) : 'Unknown'),
+      detailLine('Loss / Stolen', deductionText(entries, true), color: Colors.redAccent),
+    ],
   );
 
   Widget dailyHeader(String date, _Totals t) => Padding(
@@ -236,6 +273,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
       final today = DateTime.now();
       final traySizes = <String, int>{};
       final grouped = <String, Map<String, _Totals>>{};
+      final deductions = <String, List<_Deduction>>{};
       for (final doc in snapshot.data?.docs ?? []) {
         final data = doc.data();
         final stamp = data['transactionDate'] ?? data['createdAt'];
@@ -246,8 +284,16 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
         } else if (date.year != month.year || date.month != month.month) {
           continue;
         }
-        if ('${data['type'] ?? ''}'.toLowerCase() != 'sale') continue;
         final key = '${date.day.toString().padLeft(2, '0')}-${date.month.toString().padLeft(2, '0')}-${date.year}';
+        final type = '${data['type'] ?? data['recordType'] ?? ''}'.trim().toLowerCase();
+        if (widget.showAmounts && (type == 'expense' || type == 'damage' || type == 'stolen')) {
+          final quantity = data['purchaseQuantity'] ?? data['quantity'];
+          final price = data['buyPrice'] ?? data['unitPrice'];
+          final known = quantity is num && price is num && quantity.isFinite && price.isFinite && quantity >= 0 && price >= 0;
+          deductions.putIfAbsent(key, () => []).add((label: '${data['productName'] ?? type}', loss: type != 'expense', paise: known ? (quantity * price * 100).round() : 0, known: known));
+          grouped.putIfAbsent(key, () => {});
+        }
+        if (type != 'sale') continue;
         final product = widget.name('${data['productId']}', data);
         final keyProduct = product;
         for (final item in widget.products) {
@@ -311,7 +357,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
               money(monthTotal),
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
-          ), summary(monthStats)]),
+          ), summary(monthStats, deductions.values.expand((e) => e).toList())]),
         ),
         const SizedBox(height: 8),
         if (dates.isEmpty) const Card(child: ListTile(title: Text('No transactions found.'))),
@@ -342,6 +388,27 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
         ],
         if (view == 'Daily' || !widget.showAmounts || widget.todayOnly) ...dates.map((date) {
           final stats = grouped[date]!.values.fold<_Totals>((quantity: 0, value: 0.0, cost: 0.0, missing: 0), _add);
+          if (widget.showAmounts) {
+            final entries = deductions[date] ?? const <_Deduction>[];
+            return Card(child: Column(children: [
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: dailyHeader(date, stats)),
+              deductionTile(date, entries),
+              Padding(padding: const EdgeInsets.all(12), child: netSummary(stats, entries)),
+              ExpansionTile(
+                key: PageStorageKey('products-$date'),
+                title: const Text('Product breakdown'),
+                subtitle: Text('${grouped[date]!.length} products'),
+                children: [
+                  for (final (index, e) in grouped[date]!.entries.indexed) productCard(date, index + 1, e.key, e.value, traySizes[e.key]),
+                  Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+                    detailLine('Total quantity', '${stats.quantity} units'),
+                    detailLine('Total product sales', money(stats.value)),
+                    detailLine('Total product gross profit', displayProfit(stats), color: profitColor(stats)),
+                  ])),
+                ],
+              ),
+            ]));
+          }
           return Card(child: ExpansionTile(
             key: PageStorageKey(date),
             initiallyExpanded: widget.todayOnly || date == dates.first,
