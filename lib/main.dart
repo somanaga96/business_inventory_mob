@@ -956,7 +956,7 @@ class _InventoryHomeState extends State<InventoryHome> {
         ),
         body: SafeArea(child: views[tab]),
         floatingActionButton:
-            tab == 1 ||
+            tab == 7 ? null : tab == 1 ||
                 tab == 3 ||
                 tab == 5 ||
                 tab == 8 ||
