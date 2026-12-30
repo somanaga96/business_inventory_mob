@@ -51,12 +51,14 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
   String search = '';
   int limit = 10, page = 0;
   bool quantityMetric = false;
+  final Map<String, String> _expandedProducts = {};
 
   String quantityLabel(int units, int? size) {
     if (size == null) return units.toString();
     final trays = units ~/ size;
     final remainder = units.remainder(size);
-    return remainder == 0 ? '$trays trays' : '$trays trays + $remainder units';
+    final label = '$trays ${trays == 1 ? 'tray' : 'trays'}';
+    return remainder == 0 ? label : trays == 0 ? '$remainder units' : '$label + $remainder units';
   }
 
   String averagePrice(int quantity, double value) =>
@@ -66,15 +68,113 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
   String buyAverage(_Totals t) => t.missing > 0 ? 'Unknown' : averagePrice(t.quantity, t.cost);
   String profitText(_Totals t) => t.missing > 0 ? 'Unknown' : (t.value - t.cost).toStringAsFixed(2);
   String marginText(_Totals t) => t.missing > 0 || t.value <= 0 ? '—' : ((t.value - t.cost) / t.value * 100).toStringAsFixed(2);
-  Widget metric(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: Theme.of(context).textTheme.bodySmall), Text(value, style: const TextStyle(fontWeight: FontWeight.w700))]);
-  Widget summary(_Totals t) => Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 24, runSpacing: 12, children: [metric('Buying cost', costText(t)), metric('Gross profit', profitText(t)), metric('Margin %', marginText(t)), if (t.missing > 0) Text('${t.missing} sales records missing historical cost')]));
-  Widget productCard(String name, _Totals t, int? traySize) => ExpansionTile(
-    key: PageStorageKey(name),
-    title: Text(name),
-    subtitle: Text(quantityLabel(t.quantity, traySize)),
-    trailing: Row(mainAxisSize: MainAxisSize.min, children: [Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [Text(t.value.toStringAsFixed(2)), Text('Profit: ${profitText(t)}', style: Theme.of(context).textTheme.bodySmall)]), const Icon(Icons.unfold_more)]),
-    children: [Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 24, runSpacing: 12, children: [metric('Avg. buy / unit', buyAverage(t)), metric('Avg. sell / unit', averagePrice(t.quantity, t.value)), metric('Buying cost', costText(t)), metric('Sales', t.value.toStringAsFixed(2)), metric('Gross profit', profitText(t)), metric('Margin %', marginText(t))]))],
+  String money(double value) {
+    final parts = value.abs().toStringAsFixed(2).split('.');
+    final digits = parts.first;
+    var grouped = digits;
+    if (digits.length > 3) {
+      final prefix = digits.substring(0, digits.length - 3);
+      final chunks = <String>[];
+      for (var end = prefix.length; end > 0; end -= 2) {
+        chunks.insert(0, prefix.substring(math.max(0, end - 2), end));
+      }
+      grouped = '${chunks.join(',')},${digits.substring(digits.length - 3)}';
+    }
+    return '${value < 0 ? '-' : ''}$grouped.${parts.last}';
+  }
+
+  Color profitColor(_Totals t) => t.missing > 0
+      ? Theme.of(context).colorScheme.onSurfaceVariant
+      : t.value < t.cost ? Colors.redAccent : Colors.green;
+  String displayCost(_Totals t) => t.missing > 0 ? 'Unknown' : money(t.cost);
+  String displayProfit(_Totals t) => t.missing > 0 ? 'Unknown' : money(t.value - t.cost);
+  String displayMargin(_Totals t) => t.missing > 0 || t.value <= 0 ? '—' : '${marginText(t)}%';
+
+  Widget metric(String label, String value, {Color? color}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 3),
+      Text(value, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+    ],
   );
+
+  Widget summary(_Totals t) => Padding(
+    padding: const EdgeInsets.all(12),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      metric('Total sales', money(t.value)),
+      const SizedBox(height: 12),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: metric('Buy cost', displayCost(t))),
+        Expanded(child: metric('Gross profit', displayProfit(t), color: profitColor(t))),
+        Expanded(child: metric('Margin', displayMargin(t), color: profitColor(t))),
+      ]),
+      const SizedBox(height: 10),
+      if (t.missing == 0 && t.value > 0)
+        LinearProgressIndicator(value: ((t.value - t.cost) / t.value).clamp(0.0, 1.0).toDouble(), color: profitColor(t), minHeight: 4),
+      if (t.missing > 0) Text('${t.missing} sales records missing historical cost'),
+    ]),
+  );
+
+  Widget detailLine(String label, String value, {Color? color}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(children: [Expanded(child: Text(label)), Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: color))]),
+  );
+
+  Widget productCard(String date, int index, String name, _Totals t, int? traySize) {
+    final open = _expandedProducts[date] == name;
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      color: scheme.surfaceContainerHigh,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: [
+        InkWell(
+          onTap: () => setState(() {
+            if (open) {
+              _expandedProducts.remove(date);
+            } else {
+              _expandedProducts[date] = name;
+            }
+          }),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8), child: Row(children: [
+            Text(index.toString().padLeft(2, '0'), style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(width: 8),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(quantityLabel(t.quantity, traySize), style: Theme.of(context).textTheme.bodySmall),
+            ])),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(money(t.value), style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(t.missing == 0 && t.value >= t.cost ? '+${displayProfit(t)}' : displayProfit(t), style: TextStyle(color: profitColor(t))),
+            ]),
+            const SizedBox(width: 4),
+            Icon(open ? Icons.expand_less : Icons.expand_more, size: 20),
+          ])),
+        ),
+        if (open) Container(
+          margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(10)),
+          child: Column(children: [
+            Row(children: [
+              Expanded(child: metric('Avg. buying / unit', buyAverage(t))),
+              Expanded(child: metric('Avg. selling / unit', averagePrice(t.quantity, t.value))),
+            ]),
+            const Divider(),
+            detailLine('Total units', t.quantity.toString()),
+            detailLine('Buying cost', displayCost(t)),
+            detailLine('Selling amount', money(t.value)),
+            const Divider(),
+            detailLine('Gross profit', displayProfit(t), color: profitColor(t)),
+            detailLine('Profit margin', displayMargin(t), color: profitColor(t)),
+          ]),
+        ),
+      ]),
+    );
+  }
 
   Future<void> export(List<List<String>> rows, String period) async {
     final format = await showModalBottomSheet<String>(context: context, builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [for (final item in ['PDF', 'Excel', 'CSV']) ListTile(title: Text(item), onTap: () => Navigator.pop(ctx, item))])));
@@ -184,7 +284,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
             ),
             subtitle: Text('${month.month.toString().padLeft(2, '0')}/${month.year}'),
             trailing: Text(
-              'Rs ${monthTotal.toStringAsFixed(2)}',
+              money(monthTotal),
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
           ), summary(monthStats)]),
@@ -227,11 +327,11 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
             initiallyExpanded: widget.todayOnly || date == dates.first,
             title: Text(date, style: const TextStyle(fontWeight: FontWeight.w800)),
             trailing: widget.showAmounts ? Text(
-              'Rs ${dailyTotal.toStringAsFixed(2)}',
+              money(dailyTotal),
               style: const TextStyle(fontWeight: FontWeight.w800),
             ) : null,
             children: [
-          if (widget.showAmounts) ...[summary(stats), for (final e in grouped[date]!.entries) productCard(e.key, e.value, traySizes[e.key]), Padding(padding: const EdgeInsets.all(12), child: Text('Total quantity: ${stats.quantity} units'))] else SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
+          if (widget.showAmounts) ...[summary(stats), const Padding(padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6), child: Row(children: [Expanded(child: Text('Product breakdown', style: TextStyle(fontWeight: FontWeight.bold))), Text('Sales / Profit')])), for (final (index, e) in grouped[date]!.entries.indexed) productCard(date, index + 1, e.key, e.value, traySizes[e.key]), Padding(padding: const EdgeInsets.all(12), child: Text('Total quantity: ${stats.quantity} units'))] else SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
             columns: [const DataColumn(label: Text('Name')), const DataColumn(label: Text('Qty / trays')), if (widget.showAmounts) const DataColumn(label: Text('Avg. price')), if (widget.showAmounts) const DataColumn(label: Text('Amount'))],
             rows: [
               ...grouped[date]!.entries.map((e) => DataRow(cells: [DataCell(Text(e.key)), DataCell(Text(quantityLabel(e.value.quantity, traySizes[e.key]))), if (widget.showAmounts) DataCell(Text(averagePrice(e.value.quantity, e.value.value))), if (widget.showAmounts) DataCell(Text('Rs ${e.value.value.toStringAsFixed(2)}'))])),
