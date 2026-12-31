@@ -1,3 +1,5 @@
+import 'core/services/test_auth_gate.dart';
+import 'core/services/test_data_generator.dart';
 import 'core/services/test_firebase_connection.dart';
 import 'features/reports/presentation/cash_settlement_page.dart';
 import 'core/services/firestore_diagnostics_page.dart';
@@ -79,7 +81,7 @@ Future<void> main() async {
     runApp(MaterialApp(home: TestFirebaseConnectionPage(startupError: testError(error))));
     return;
   }
-  runApp(const InventoryProApp());
+  runApp(const TestAuthGate(child: InventoryProApp()));
 }
 
 Future<String> driverPasswordHash(String password, List<int> salt) async {
@@ -888,6 +890,10 @@ class _InventoryHomeState extends State<InventoryHome> {
                     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CashSettlementPage(admin: true)));
                   },
                 ),
+                ListTile(leading: const Icon(Icons.science_outlined), title: const Text('Test Data Generator'), onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TestDataGeneratorPage()));
+                }),
                 ListTile(leading: const Icon(Icons.cloud_outlined), title: const Text('Firebase Connection — TEST'), onTap: () {
                   Navigator.pop(context);
                   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TestFirebaseConnectionPage()));
