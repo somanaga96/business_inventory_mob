@@ -1,8 +1,9 @@
-name: Build Flutter APK
+name: Build InventoryPro Test APK
 
 on:
   workflow_dispatch:
   push:
+    branches: [phase-5a-local-database]
     paths:
       - '.github/workflows/build-apk.yml'
 
@@ -11,6 +12,7 @@ permissions:
 
 jobs:
   build-apk:
+    if: github.ref == 'refs/heads/phase-5a-local-database'
     name: Build Android APK
     runs-on: ubuntu-latest
 
@@ -92,7 +94,7 @@ jobs:
       - name: Upload ABI-specific APKs
         uses: actions/upload-artifact@v4
         with:
-          name: business-inventory-split-apks
+          name: inventorypro-test-split-apks
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 14
