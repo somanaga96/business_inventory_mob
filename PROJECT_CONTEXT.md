@@ -356,3 +356,6 @@ Admin cumulative sales uses historical sale `mrp` for weighted average buying co
 
 ### Bulk purchase bill ordering (2026-12-31)
 Review rows retain OCR serial and image sequence, with a unified matched/unmatched list, counts, internal missing-serial warnings and optional serial for manual insertion on the latest image. Sorting is local. Missing trailing rows and OCR extraction accuracy still require bill comparison and device validation.
+
+### Selective bulk purchase and payment
+- Matched rows initially selected; user can select or ignore any row. Only selected rows validated and submitted. Printed total optional and mismatch informational. Supplier name, city and bill required. Full/partial/unpaid and Admin/Driver attribution use existing purchase transaction fields. Atomic transaction allocates integer paise in bill order across selected lines, retains duplicate bill marker and alias conflict checks. No extra UI queries; existing catalogue conflict read retained. Payment review is a dialog, not separate full-screen mockups. Existing history/debt consumers not changed; strict analysis, build and financial regression pending.
