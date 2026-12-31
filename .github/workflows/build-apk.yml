@@ -103,3 +103,5 @@ jobs:
           retention-days: 14
 
 # Rebuild after strict null-aware map lint correction.
+
+# Rebuild test APK with authenticated fixture generator.
