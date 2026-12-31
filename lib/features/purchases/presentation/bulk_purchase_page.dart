@@ -18,11 +18,15 @@ class _Item {
   final TextEditingController quantity, price;
   Product? product;
   bool remember = false;
+  bool selected = false;
+  bool expanded = false;
   void dispose() { quantity.dispose(); price.dispose(); }
 }
 class _BulkPurchasePageState extends State<BulkPurchasePage> {
   final rows = <_Item>[];
   final images = <Uint8List>[];
+  final city = TextEditingController(), paidAmount = TextEditingController(), search = TextEditingController();
+  String payment = 'Full', payer = 'Admin', filter = 'All';
   final missingSerial = TextEditingController();
   final supplier = TextEditingController(), bill = TextEditingController(), expected = TextEditingController(), manual = TextEditingController();
   DateTime date = DateTime.now();
@@ -40,7 +44,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
   void dispose() {
     subscription?.cancel();
     for (final r in rows) { r.dispose(); }
-    supplier.dispose(); bill.dispose(); expected.dispose(); manual.dispose(); missingSerial.dispose();
+    supplier.dispose(); bill.dispose(); expected.dispose(); manual.dispose(); missingSerial.dispose(); city.dispose(); paidAmount.dispose(); search.dispose();
     super.dispose();
   }
   void message(String s) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
@@ -62,6 +66,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
   void add(String name, int qty, double rate, {int? serial, int? page}) {
     final row = _Item(name, qty, rate, serial: serial, page: page ?? images.length);
     row.product = matchProduct(name);
+    row.selected = row.product != null;
     rows.add(row);
     if (serial != null) {
       rows.sort((a, b) {
@@ -148,28 +153,60 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     final last = serials.reduce((a, b) => a > b ? a : b);
     return [for (var n = 1; n < last; n++) if (!serials.contains(n)) n];
   }
-  double get total => rows.fold(0.0,(s,r)=>s+(int.tryParse(r.quantity.text)??0)*(double.tryParse(r.price.text)??0));
+  List<_Item> get selected => rows.where((r) => r.selected).toList();
+  int get totalPaise => selected.fold<int>(0, (sum, r) {
+    final price = double.tryParse(r.price.text) ?? 0;
+    return sum + (price.isFinite ? ((int.tryParse(r.quantity.text) ?? 0) * price * 100).round() : 0);
+  });
+  double get total => totalPaise / 100;
+  int get paidPaise {
+    if (payment == 'Full') return totalPaise;
+    if (payment == 'Unpaid') return 0;
+    final value = double.tryParse(paidAmount.text);
+    return value == null || !value.isFinite ? -1 : (value * 100).round();
+  }
   Future<void> save() async {
-    final target=double.tryParse(expected.text);
-    if(rows.isEmpty || supplier.text.trim().isEmpty || bill.text.trim().isEmpty || target==null || !target.isFinite || !total.isFinite || (target-total).abs()>.01 || rows.any((r)=>r.product==null || (int.tryParse(r.quantity.text)??0)<=0 || (double.tryParse(r.price.text)??0)<=0)){
-      message('Resolve all items and enter valid quantities, prices, supplier, bill number and matching bill total.');return;
+    if (selected.isEmpty) { message('Select at least one product.'); return; }
+    if (supplier.text.trim().isEmpty || city.text.trim().isEmpty || bill.text.trim().isEmpty) {
+      message('Enter supplier name, city and bill number.'); return;
     }
-    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Confirm purchase'),content:const Text('Confirm all bill rows are included and quantities and prices are in inventory units.'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Save'))]));
-    if(ok!=true || !mounted)return;
+    for (final r in selected) {
+      final price = double.tryParse(r.price.text);
+      if (r.product == null || (int.tryParse(r.quantity.text) ?? 0) <= 0 || price == null || !price.isFinite || price <= 0) {
+        message('Verify product ${r.serial ?? rows.indexOf(r)+1}: ${r.name}'); return;
+      }
+    }
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(builder: (c, update) => AlertDialog(
+      title: const Text('Confirm purchase'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${selected.length} selected • ${rows.length-selected.length} ignored'),
+        Text('Purchase total: Rs ${total.toStringAsFixed(2)}'),
+        DropdownButton<String>(value: payment, isExpanded: true, items: ['Full','Partial','Unpaid'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(), onChanged:(v)=>update(()=>payment=v!)),
+        if (payment != 'Unpaid') DropdownButton<String>(value:payer,isExpanded:true,items:['Admin','Driver'].map((v)=>DropdownMenuItem(value:v,child:Text('Paid by $v'))).toList(),onChanged:(v)=>update(()=>payer=v!)),
+        if (payment == 'Partial') TextField(controller:paidAmount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount paid'),onChanged:(_)=>update((){})),
+        Text('Paid: Rs ${(paidPaise/100).toStringAsFixed(2)}'),
+        Text('Supplier debt: Rs ${((totalPaise-paidPaise)/100).toStringAsFixed(2)}'),
+        const Text('Ignored products will not be saved.'),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:paidPaise<0 || paidPaise>totalPaise || (payment=='Partial' && (paidPaise==0 || paidPaise==totalPaise)) ? null : ()=>Navigator.pop(c,true),child:const Text('Confirm & save'))],
+    )));
+    if (ok != true || !mounted) return;
     setState(()=>busy=true);
-    try{
-      await widget.controller.recordBulkPurchase(items:rows.map((r)=>(product:r.product!,quantity:int.parse(r.quantity.text),unitPrice:double.parse(r.price.text),alias:r.remember?clean(r.name):'')).toList(),party:supplier.text.trim(),bill:bill.text.trim(),date:date);
+    try {
+      await widget.controller.recordBulkPurchase(items:selected.map((r)=>(product:r.product!,quantity:int.parse(r.quantity.text),unitPrice:double.parse(r.price.text),alias:r.remember?clean(r.name):'')).toList(),party:supplier.text.trim(),city:city.text.trim(),bill:bill.text.trim(),date:date,supplierPaidPaise:paidPaise,driverPaidPaise:payer=='Driver'?paidPaise:0);
       if(mounted){message('Purchase saved');Navigator.pop(context);}
     }catch(e){if(mounted)message('Save failed: $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget card(_Item r)=>Card(key:ObjectKey(r),child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[
+    CheckboxListTile(value:r.selected,onChanged:(v)=>setState(()=>r.selected=v??false),title:Text(r.selected?'Selected':'Ignored'),controlAffinity:ListTileControlAffinity.leading),
     Text(r.product != null ? 'Matched: ${r.product!.name}' : 'Unmatched', style: const TextStyle(fontWeight: FontWeight.bold)),
     Row(children:[Expanded(child:Text('${r.serial ?? rows.indexOf(r) + 1}. ${r.name}')),IconButton(onPressed:()=>setState((){rows.remove(r);r.dispose();}),icon:const Icon(Icons.delete_outline))]),
-    ProductSearchField(products:catalog,selected:catalog.where((p)=>p.id==r.product?.id).firstOrNull,language:widget.language,labelText:'Inventory product',hintText:'Link existing',subtitle:(p)=>p.name,onSelected:(p)=>setState((){r.product=p;r.remember=true;})),
-    if(r.product==null)TextButton(onPressed:()=>create(r),child:const Text('Create product')),
-    if(r.product!=null)CheckboxListTile(value:r.remember,onChanged:(v)=>setState(()=>r.remember=v??false),title:const Text('Remember as alias')),
-    Row(children:[Expanded(child:TextField(controller:r.quantity,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Inventory qty'),onChanged:(_)=>setState((){}))),const SizedBox(width:12),Expanded(child:TextField(controller:r.price,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Buy price / unit'),onChanged:(_)=>setState((){})))]),
+    TextButton(onPressed:()=>setState(()=>r.expanded=!r.expanded),child:Text(r.expanded?'Collapse':'Review • ${r.quantity.text} × ${r.price.text}')),
+    if(r.expanded) ProductSearchField(products:catalog,selected:catalog.where((p)=>p.id==r.product?.id).firstOrNull,language:widget.language,labelText:'Inventory product',hintText:'Link existing',subtitle:(p)=>p.name,onSelected:(p)=>setState((){r.product=p;r.remember=true;})),
+    if(r.expanded && r.product==null)TextButton(onPressed:()=>create(r),child:const Text('Create product')),
+    if(r.expanded && r.product!=null)CheckboxListTile(value:r.remember,onChanged:(v)=>setState(()=>r.remember=v??false),title:const Text('Remember as alias')),
+    if(r.expanded) Row(children:[Expanded(child:TextField(controller:r.quantity,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Inventory qty'),onChanged:(_)=>setState((){}))),const SizedBox(width:12),Expanded(child:TextField(controller:r.price,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Buy price / unit'),onChanged:(_)=>setState((){})))]),
   ])));
   @override
   Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Bulk purchase')),body:SafeArea(child:AbsorbPointer(absorbing:busy,child:ListView(padding:const EdgeInsets.all(16),children:[
@@ -179,6 +216,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     for(final bytes in images)ExpansionTile(title:const Text('Original image'),children:[Image.memory(bytes)]),
     if(raw.isNotEmpty)ExpansionTile(title:const Text('Raw OCR text'),children:[SelectableText(raw)]),
     TextField(controller:supplier,decoration:const InputDecoration(labelText:'Supplier')),
+    TextField(controller:city,decoration:const InputDecoration(labelText:'Supplier city')),
     TextField(controller:bill,decoration:const InputDecoration(labelText:'Bill number')),
     TextButton(onPressed:()async{final d=await showDatePicker(context:context,firstDate:DateTime(2020),lastDate:DateTime(2100),initialDate:date);if(d!=null&&mounted)setState(()=>date=d);},child:Text(date.toString().split(' ').first)),
     Text('Scanned / entered products: ${rows.length}'),
@@ -186,7 +224,11 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     for (var page = 1; page <= images.length; page++)
       if (missingRows(page).isNotEmpty)
         Text('Image $page: missing serials ${missingRows(page).join(', ')}. Verify against bill.'),
-    for (final r in rows) card(r),
+    Text('${selected.length} selected • ${rows.length-selected.length} ignored'),
+    Wrap(children:[TextButton(onPressed:()=>setState((){for(final r in rows){r.selected=true;}}),child:const Text('Select all')),TextButton(onPressed:()=>setState((){for(final r in rows){r.selected=false;}}),child:const Text('Clear all'))]),
+    TextField(controller:search,decoration:const InputDecoration(labelText:'Search products'),onChanged:(_)=>setState((){})),
+    DropdownButton<String>(value:filter,items:['All','Selected','Unmatched'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>filter=v!)),
+    for (final r in rows.where((r)=>(filter=='All'||(filter=='Selected'&&r.selected)||(filter=='Unmatched'&&r.product==null))&&r.name.toLowerCase().contains(search.text.toLowerCase()))) card(r),
     TextField(controller:manual,decoration:const InputDecoration(labelText:'Missing product name')),
     TextField(controller:missingSerial,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Bill serial (optional, latest image)')),
     OutlinedButton(onPressed:()=>setState((){
@@ -201,8 +243,9 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
         missingSerial.clear();
       }
     }),child:const Text('Add item manually')),
-    TextField(controller:expected,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Printed bill total (exclude previous balance)')),
+    TextField(controller:expected,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Printed bill total (optional)'),onChanged:(_)=>setState((){})),
+    if(double.tryParse(expected.text)!=null && (double.parse(expected.text)-total).abs()>.01) const Text('Printed total differs from selected total. Saving is allowed.'),
     Text('Calculated total: Rs ${total.toStringAsFixed(2)}'),
-    FilledButton(onPressed:busy?null:save,child:const Text('Confirm and save all purchases')),
+    FilledButton(onPressed:busy?null:save,child:const Text('Review selected purchase & payment')),
   ]))));
 }
