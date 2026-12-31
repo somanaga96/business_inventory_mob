@@ -11,8 +11,10 @@ class BulkPurchasePage extends StatefulWidget {
   State<BulkPurchasePage> createState() => _BulkPurchasePageState();
 }
 class _Item {
-  _Item(this.name, int qty, double rate): quantity = TextEditingController(text: qty.toString()), price = TextEditingController(text: rate.toString());
+  _Item(this.name, int qty, double rate, {this.serial, this.page = 0}): quantity = TextEditingController(text: qty.toString()), price = TextEditingController(text: rate.toString());
   final String name;
+  final int? serial;
+  final int page;
   final TextEditingController quantity, price;
   Product? product;
   bool remember = false;
@@ -21,6 +23,7 @@ class _Item {
 class _BulkPurchasePageState extends State<BulkPurchasePage> {
   final rows = <_Item>[];
   final images = <Uint8List>[];
+  final missingSerial = TextEditingController();
   final supplier = TextEditingController(), bill = TextEditingController(), expected = TextEditingController(), manual = TextEditingController();
   DateTime date = DateTime.now();
   bool busy = false;
@@ -37,7 +40,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
   void dispose() {
     subscription?.cancel();
     for (final r in rows) { r.dispose(); }
-    supplier.dispose(); bill.dispose(); expected.dispose(); manual.dispose();
+    supplier.dispose(); bill.dispose(); expected.dispose(); manual.dispose(); missingSerial.dispose();
     super.dispose();
   }
   void message(String s) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
@@ -56,10 +59,16 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     })).toList();
     return matches.length == 1 ? matches.single : null;
   }
-  void add(String name, int qty, double rate) {
-    final row = _Item(name, qty, rate);
+  void add(String name, int qty, double rate, {int? serial, int? page}) {
+    final row = _Item(name, qty, rate, serial: serial, page: page ?? images.length);
     row.product = matchProduct(name);
     rows.add(row);
+    if (serial != null) {
+      rows.sort((a, b) {
+        final byPage = a.page.compareTo(b.page);
+        return byPage != 0 ? byPage : (a.serial ?? 999999).compareTo(b.serial ?? 999999);
+      });
+    }
   }
   Future<void> scan() async {
     final files = await FilePicker.pickFiles(type: FileType.image);
@@ -109,7 +118,7 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
           final rate = numericNear(rateHeader.center.dx,gap*.45) ?? 0;
           final amount = numericNear(amountHeader.center.dx,gap*.45) ?? 0;
           final count = rate > 0 ? amount/rate : 0;
-          add(name, count > 0 && (count-count.round()).abs()<.01 ? count.round() : 0, rate);
+          add(name, count > 0 && (count-count.round()).abs()<.01 ? count.round() : 0, rate, serial: n);
         }
       }
       if (mounted) message('Verify every row against the bill; add missing rows manually.');
@@ -133,6 +142,12 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     } catch(e){if(mounted)message('Create failed: $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  List<int> missingRows(int page) {
+    final serials = rows.where((r) => r.page == page).map((r) => r.serial).whereType<int>().toSet();
+    if (serials.isEmpty) return [];
+    final last = serials.reduce((a, b) => a > b ? a : b);
+    return [for (var n = 1; n < last; n++) if (!serials.contains(n)) n];
+  }
   double get total => rows.fold(0.0,(s,r)=>s+(int.tryParse(r.quantity.text)??0)*(double.tryParse(r.price.text)??0));
   Future<void> save() async {
     final target=double.tryParse(expected.text);
@@ -149,8 +164,8 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     finally{if(mounted)setState(()=>busy=false);}
   }
   Widget card(_Item r)=>Card(key:ObjectKey(r),child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[
-    if(r.product!=null) Text('Matched: ${r.product!.name}', style: const TextStyle(fontWeight: FontWeight.bold)),
-    Row(children:[Expanded(child:Text(r.name)),IconButton(onPressed:()=>setState((){rows.remove(r);r.dispose();}),icon:const Icon(Icons.delete_outline))]),
+    Text(r.product != null ? 'Matched: ${r.product!.name}' : 'Unmatched', style: const TextStyle(fontWeight: FontWeight.bold)),
+    Row(children:[Expanded(child:Text('${r.serial ?? rows.indexOf(r) + 1}. ${r.name}')),IconButton(onPressed:()=>setState((){rows.remove(r);r.dispose();}),icon:const Icon(Icons.delete_outline))]),
     ProductSearchField(products:catalog,selected:catalog.where((p)=>p.id==r.product?.id).firstOrNull,language:widget.language,labelText:'Inventory product',hintText:'Link existing',subtitle:(p)=>p.name,onSelected:(p)=>setState((){r.product=p;r.remember=true;})),
     if(r.product==null)TextButton(onPressed:()=>create(r),child:const Text('Create product')),
     if(r.product!=null)CheckboxListTile(value:r.remember,onChanged:(v)=>setState(()=>r.remember=v??false),title:const Text('Remember as alias')),
@@ -166,13 +181,26 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     TextField(controller:supplier,decoration:const InputDecoration(labelText:'Supplier')),
     TextField(controller:bill,decoration:const InputDecoration(labelText:'Bill number')),
     TextButton(onPressed:()async{final d=await showDatePicker(context:context,firstDate:DateTime(2020),lastDate:DateTime(2100),initialDate:date);if(d!=null&&mounted)setState(()=>date=d);},child:Text(date.toString().split(' ').first)),
-    Text('Matched products (${rows.where((r)=>r.product!=null).length})'),
-    if(rows.every((r)=>r.product==null)) const Text('No confirmed matches yet. Link existing products below.'),
-    for(final r in rows.where((r)=>r.product!=null))card(r),
-    Text('Unmatched products (${rows.where((r)=>r.product==null).length})'),
-    for(final r in rows.where((r)=>r.product==null))card(r),
+    Text('Scanned / entered products: ${rows.length}'),
+    Text('Matched: ${rows.where((r) => r.product != null).length} | Unmatched: ${rows.where((r) => r.product == null).length}'),
+    for (var page = 1; page <= images.length; page++)
+      if (missingRows(page).isNotEmpty)
+        Text('Image $page: missing serials ${missingRows(page).join(', ')}. Verify against bill.'),
+    for (final r in rows) card(r),
     TextField(controller:manual,decoration:const InputDecoration(labelText:'Missing product name')),
-    OutlinedButton(onPressed:()=>setState((){if(manual.text.trim().isNotEmpty){add(manual.text.trim(),0,0);manual.clear();}}),child:const Text('Add item manually')),
+    TextField(controller:missingSerial,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Bill serial (optional, latest image)')),
+    OutlinedButton(onPressed:()=>setState((){
+      if(manual.text.trim().isNotEmpty){
+        final serial = int.tryParse(missingSerial.text);
+        if (missingSerial.text.trim().isNotEmpty && (serial == null || serial <= 0 || rows.any((r) => r.page == images.length && r.serial == serial))) {
+          message('Enter a valid unused bill serial.');
+          return;
+        }
+        add(manual.text.trim(),0,0,serial:serial);
+        manual.clear();
+        missingSerial.clear();
+      }
+    }),child:const Text('Add item manually')),
     TextField(controller:expected,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Printed bill total (exclude previous balance)')),
     Text('Calculated total: Rs ${total.toStringAsFixed(2)}'),
     FilledButton(onPressed:busy?null:save,child:const Text('Confirm and save all purchases')),
