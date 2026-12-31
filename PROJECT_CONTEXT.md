@@ -352,3 +352,7 @@ Admin cumulative sales uses historical sale `mrp` for weighted average buying co
 - Daily cumulative date cards now show buying cost, sales, gross profit and margin in the collapsed header (Design 2 without progress line). Expanded product details retain Design 1. Monthly progress indicator unchanged. No new queries or financial formula changes. CI/device verification pending.
 
 - Sales cumulative Admin daily/monthly net profitability: reuse monthly transaction range, deduct Expense and Damage/Stolen values using Cash Flow quantity/price convention rounded to paise; exclude manual withdrawals and payments. Include deduction-only dates, unknown cost warnings, independent collapsed expense and product sections, existing product gross profit retained. No new queries. Existing product export unchanged. Strict analyzer and financial/device regression pending.
+
+
+### Bulk purchase bill ordering (2026-12-31)
+Review rows retain OCR serial and image sequence, with a unified matched/unmatched list, counts, internal missing-serial warnings and optional serial for manual insertion on the latest image. Sorting is local. Missing trailing rows and OCR extraction accuracy still require bill comparison and device validation.
