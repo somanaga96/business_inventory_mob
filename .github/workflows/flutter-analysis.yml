@@ -39,3 +39,6 @@ jobs:
 
       - name: Test local database
         run: flutter test test/local_business_database_test.dart
+
+      - name: Test change journal helpers
+        run: node --test functions/journal.test.js
