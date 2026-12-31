@@ -361,3 +361,6 @@ Phase 5A CI #178 passed. Development branch only. Added undeployed Firebase Func
 
 ## Isolated Android test environment
 Development branch only: applicationId com.inventorypro.test, launcher label InventoryPro Test, native google-services.json and Dart FirebaseOptions point to inventorypro-test. Other platforms unsupported. Do not merge these branch-specific settings into main. No production data or backend deployment. Test database rules, dummy data, runtime validation and Cloud Functions deployment pending.
+
+## Test connection diagnostics
+Test branch fails closed on Firebase initialization or unexpected default project. Admin drawer connection page performs explicit server inventory read and disposable testConnectionProbes write/delete only after project verification. Product and sale errors surfaced and recorded; purchase errors surfaced; listener errors include codes. Probe timeout does not cancel pending SDK writes. Full CRUD coverage and device verification pending. No production changes.
