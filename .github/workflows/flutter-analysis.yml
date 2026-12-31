@@ -36,3 +36,6 @@ jobs:
 
       - name: Analyze entire project
         run: flutter analyze --fatal-infos --fatal-warnings
+
+      - name: Test local database foundation
+        run: flutter test test/local_business_database_test.dart
