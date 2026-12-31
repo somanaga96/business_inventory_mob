@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/core/storage/incremental_sync.dart';
-import '../lib/core/storage/local_business_database.dart';
+import 'package:business_inventory_mob/core/storage/incremental_sync.dart';
+import 'package:business_inventory_mob/core/storage/local_business_database.dart';
 
 final class FakeSource implements IncrementalSyncSource {
   final List<String?> cursors = [];
