@@ -346,6 +346,7 @@ class FirebaseInventoryDataSource {
   Future<void> recordBulkPurchase({
     required List<({Product product, int quantity, double unitPrice, String alias})> items,
     required String party, required String bill, required DateTime date,
+    String city = '', int? supplierPaidPaise, int driverPaidPaise = 0,
   }) async {
     if (items.isEmpty || items.length > 200 || party.trim().isEmpty || bill.trim().isEmpty) {
       throw StateError('Supplier, bill number and 1–200 items are required.');
@@ -362,6 +363,11 @@ class FirebaseInventoryDataSource {
       }
       claimed[alias] = item.product.id;
     }
+    final totalPaise = items.fold<int>(0, (sum, item) => sum + (item.quantity * item.unitPrice * 100).round());
+    final paid = supplierPaidPaise ?? totalPaise;
+    if (paid < 0 || paid > totalPaise || driverPaidPaise < 0 || driverPaidPaise > paid || (supplierPaidPaise != null && city.trim().isEmpty)) {
+      throw StateError('Invalid payment or supplier city.');
+    }
     final key = Uri.encodeComponent('${Product.normalizeAlias(party)}|${date.year}-${date.month}-${date.day}|${Product.normalizeAlias(bill)}');
     final marker = _firestore.collection('bulkPurchaseBills').doc(key);
     final refs = {for (final item in items) item.product.id: _firestore.collection('inventory').doc(item.product.id)};
@@ -375,7 +381,14 @@ class FirebaseInventoryDataSource {
         quantities[entry.key] = (snap.data()?['quantity'] as num?)?.toInt() ?? 0;
         costs[entry.key] = (snap.data()?['price'] as num?)?.toDouble() ?? 0;
       }
+      var remainingPaid = paid;
+      var remainingDriver = driverPaidPaise;
       for (final item in items) {
+        final lineTotal = (item.quantity * item.unitPrice * 100).round();
+        final linePaid = remainingPaid < lineTotal ? remainingPaid : lineTotal;
+        final lineDriver = remainingDriver < linePaid ? remainingDriver : linePaid;
+        remainingPaid -= linePaid;
+        remainingDriver -= lineDriver;
         final id = item.product.id;
         final old = quantities[id]!;
         final after = old + item.quantity;
@@ -387,7 +400,8 @@ class FirebaseInventoryDataSource {
           'quantity': item.quantity, 'purchaseQuantity': item.quantity, 'change': item.quantity,
           'type': 'Purchase', 'recordType': 'purchase', 'unitPrice': item.unitPrice,
           'purchaseAmountPaise': (item.quantity * item.unitPrice * 100).round(),
-          'buyPrice': item.unitPrice, 'mrp': cost, 'party': party, 'city': '', 'note': bill,
+          'buyPrice': item.unitPrice, 'mrp': cost, 'party': party, 'city': city, 'note': bill,
+          'supplierInitialPaidPaise': linePaid, 'driverPaidPaise': lineDriver,
           'inventoryAfter': after, 'transactionDate': Timestamp.fromDate(date),
           'createdAt': FieldValue.serverTimestamp(),
         });
