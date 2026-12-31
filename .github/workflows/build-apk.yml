@@ -101,3 +101,5 @@ jobs:
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 14
+
+# Rebuild after strict null-aware map lint correction.
