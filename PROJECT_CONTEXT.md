@@ -364,3 +364,6 @@ Development branch only: applicationId com.inventorypro.test, launcher label Inv
 
 ## Test connection diagnostics
 Test branch fails closed on Firebase initialization or unexpected default project. Admin drawer connection page performs explicit server inventory read and disposable testConnectionProbes write/delete only after project verification. Product and sale errors surfaced and recorded; purchase errors surfaced; listener errors include codes. Probe timeout does not cancel pending SDK writes. Full CRUD coverage and device verification pending. No production changes.
+
+## Test authentication and baseline fixtures
+Test branch only: Firebase email/password gate requires authorized UID before existing app login. Firebase session persists independently of legacy role login. Admin drawer generator requires test project and authorized UID, empty inventory/transactions, and a create-once marker; generates 20 products, 20 opening purchases, 200 orders / 1200 sale lines including 25 credit orders. No expenses, supplier partial payments, reconciliation or automatic cleanup yet. Multi-batch failure leaves partial fixture and blocks retry; manual test-only recovery required. UID-only Firestore rules must be published by project owner; no rules deployment or data generation performed. Dependency resolver and APK validation pending.
