@@ -1,3 +1,4 @@
+import '../../../core/services/test_firebase_connection.dart';
 import '../../../app_exports.dart';
 import 'daily_collection_summary.dart';
 
@@ -345,10 +346,9 @@ class _BillsState extends State<Bills> {
         ),
       );
     } catch (error) {
+      widget.controller.diagnostics.record('recordSale', 'error', errorCode: testError(error));
       if (mounted) {
-        final message = error is StateError
-            ? error.message.toString()
-            : 'Could not complete the sale. Please try again.';
+        final message = testError(error);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
       }
       return;
@@ -580,10 +580,11 @@ class _BillsState extends State<Bills> {
           SnackBar(content: Text(error.message.toString())),
         );
       }
-    } catch (_) {
+    } catch (error) {
+      widget.controller.diagnostics.record('editSale', 'error', errorCode: testError(error));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not update the last order.')),
+          SnackBar(content: Text(testError(error))),
         );
       }
     }
