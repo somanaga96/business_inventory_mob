@@ -45,7 +45,6 @@ dependencies:
   printing: ^5.14.2
   csv: ^8.0.0
   excel_plus: ^2.29.1
-  drift: ^2.28.0
   sqlite3: ^2.9.0
   sqlite3_flutter_libs: ^0.5.39
   path_provider: ^2.1.5
