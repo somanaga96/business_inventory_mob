@@ -154,9 +154,9 @@ class _BulkPurchasePageState extends State<BulkPurchasePage> {
     return [for (var n = 1; n < last; n++) if (!serials.contains(n)) n];
   }
   List<_Item> get selected => rows.where((r) => r.selected).toList();
-  int get totalPaise => selected.fold<int>(0, (sum, r) {
+  int get totalPaise => selected.fold<int>(0, (runningTotal, r) {
     final price = double.tryParse(r.price.text) ?? 0;
-    return sum + (price.isFinite ? ((int.tryParse(r.quantity.text) ?? 0) * price * 100).round() : 0);
+    return runningTotal + (price.isFinite ? ((int.tryParse(r.quantity.text) ?? 0) * price * 100).round() : 0);
   });
   double get total => totalPaise / 100;
   int get paidPaise {
