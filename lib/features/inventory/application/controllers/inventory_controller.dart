@@ -135,7 +135,8 @@ class InventoryController {
   Future<void> recordBulkPurchase({
     required List<({Product product, int quantity, double unitPrice, String alias})> items,
     required String party, required String bill, required DateTime date,
-  }) => _dataSource.recordBulkPurchase(items: items, party: party, bill: bill, date: date);
+    String city = '', int? supplierPaidPaise, int driverPaidPaise = 0,
+  }) => _dataSource.recordBulkPurchase(items: items, party: party, bill: bill, date: date, city: city, supplierPaidPaise: supplierPaidPaise, driverPaidPaise: driverPaidPaise);
 
   Future<void> recordTransaction({
     required Product product,
