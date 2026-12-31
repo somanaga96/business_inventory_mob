@@ -62,6 +62,9 @@ jobs:
       - name: Flutter analyzer
         run: flutter analyze --fatal-infos --fatal-warnings
 
+      - name: Validate local database
+        run: flutter test test/local_business_database_test.dart
+
       - name: Validate shared cache
         run: flutter test test/session_replay_test.dart
 
