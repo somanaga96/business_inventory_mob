@@ -1,3 +1,4 @@
+import '../../../core/services/test_firebase_connection.dart';
 import '../../../app_exports.dart';
 import 'bulk_purchase_page.dart';
 
@@ -219,10 +220,10 @@ class _PurchasePageState extends State<PurchasePage> {
               : _text('Purchase recorded.', 'வாங்குதல் பதிவு செய்யப்பட்டது.')),
         ));
       }
-    } on StateError catch (error) {
+    } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message.toString())),
+          SnackBar(content: Text(testError(error))),
         );
       }
     } finally {
