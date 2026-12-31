@@ -363,7 +363,7 @@ class FirebaseInventoryDataSource {
       }
       claimed[alias] = item.product.id;
     }
-    final totalPaise = items.fold<int>(0, (sum, item) => sum + (item.quantity * item.unitPrice * 100).round());
+    final totalPaise = items.fold<int>(0, (runningTotal, item) => runningTotal + (item.quantity * item.unitPrice * 100).round());
     final paid = supplierPaidPaise ?? totalPaise;
     if (paid < 0 || paid > totalPaise || driverPaidPaise < 0 || driverPaidPaise > paid || (supplierPaidPaise != null && city.trim().isEmpty)) {
       throw StateError('Invalid payment or supplier city.');
