@@ -37,13 +37,13 @@ class FirestoreDiagnostics extends ChangeNotifier {
       // Diagnostics must never interrupt business operations.
     }
   }
-  void record(String query, String event, {int reads = 0, int documents = 0, String? owner}) {
+  void record(String query, String event, {int reads = 0, int documents = 0, String? owner, String? errorCode}) {
     if (_closed) return;
     if (event == 'start') _active.add(query);
     if (event == 'stop') _active.remove(query);
     _events.add({'at': DateTime.now().toIso8601String(), 'role': role,
       'module': owner ?? module, 'query': query, 'event': event,
-      'estimatedReads': reads, 'documents': documents});
+      'estimatedReads': reads, 'documents': documents, if (errorCode != null) 'errorCode': errorCode});
     _prune();
     notifyListeners();
     _flush ??= Timer(const Duration(seconds: 3), () {
@@ -80,8 +80,8 @@ class FirestoreDiagnostics extends ChangeNotifier {
         }
         yield value;
       }
-    } catch (_) {
-      record(query, 'error', owner: owner);
+    } catch (error) {
+      record(query, 'error', owner: owner, errorCode: error is FirebaseException ? error.code : error.runtimeType.toString());
       rethrow;
     } finally {
       record(query, 'stop', owner: owner);
