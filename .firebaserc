@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "inventorypro-test",
+    "test": "inventorypro-test"
+  }
+}
