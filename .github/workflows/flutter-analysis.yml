@@ -38,7 +38,7 @@ jobs:
         run: flutter analyze --fatal-infos --fatal-warnings
 
       - name: Test local database
-        run: flutter test test/local_business_database_test.dart
+        run: flutter test test/local_business_database_test.dart test/incremental_sync_test.dart
 
       - name: Test change journal helpers
         run: node --test functions/journal.test.js
