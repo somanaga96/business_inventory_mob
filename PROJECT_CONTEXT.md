@@ -373,3 +373,6 @@ Test branch only. IncrementalSync shares in-flight work per collection, atomical
 
 ## Phase 5C — experimental Firestore adapter
 Added server-only transaction bootstrap by document ID and journal pagination by commit timestamp plus ID, deduplicated current-document fetches, deletion handling and tagged Firestore encoding. Requires explicit independently verified journal coverage callback; no runtime wiring, no deployment, no automatic sync, no screen changes. Journal must be retained from before bootstrap; composite index, retention recovery, cursor tie/late delivery validation, decoder, diagnostics, role lifecycle and emulator tests remain pending. Spark test project cannot deploy Cloud Functions without Blaze. CI now includes incremental engine test. No production changes.
+
+## Phase 5C deployment preparation
+Test branch Firebase CLI configuration and journal composite index added; removed inherited production FlutterFire metadata from test branch firebase.json. Manual GitHub Actions workflow restricted to test branch and explicit inventorypro-test project, using environment-scoped WIF provider and deployment service account variables. No deployment executed; IAM setup, trigger region/database location verification, journal coverage and runtime integration remain pending. Existing rules not deployed or changed. No production changes.
