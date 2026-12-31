@@ -370,3 +370,6 @@ Test branch only: Firebase email/password gate requires authorized UID before ex
 
 ## Phase 5C — incremental engine foundation
 Test branch only. IncrementalSync shares in-flight work per collection, atomically applies document pages and checkpoints, resumes after failures, rejects nonadvancing cursors and supports stopping before account teardown. Added fake-source regression test. No live Firestore adapter or screen integration yet: authorized complete bootstrap, journal deployment/coverage, stable cursor, retention recovery and lossless Firestore codec remain required. No production changes or measured read reduction. Strict CI pending.
+
+## Phase 5C — experimental Firestore adapter
+Added server-only transaction bootstrap by document ID and journal pagination by commit timestamp plus ID, deduplicated current-document fetches, deletion handling and tagged Firestore encoding. Requires explicit independently verified journal coverage callback; no runtime wiring, no deployment, no automatic sync, no screen changes. Journal must be retained from before bootstrap; composite index, retention recovery, cursor tie/late delivery validation, decoder, diagnostics, role lifecycle and emulator tests remain pending. Spark test project cannot deploy Cloud Functions without Blaze. CI now includes incremental engine test. No production changes.
