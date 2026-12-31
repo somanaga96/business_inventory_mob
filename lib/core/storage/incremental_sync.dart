@@ -42,7 +42,9 @@ final class IncrementalSync {
     }
     return _running.putIfAbsent(collection, () {
       return Future<void>.microtask(() => _drain(collection))
-          .whenComplete(() => _running.remove(collection));
+          .whenComplete(() {
+            _running.remove(collection);
+          });
     });
   }
 
