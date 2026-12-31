@@ -1,3 +1,4 @@
+import 'core/services/test_firebase_connection.dart';
 import 'features/reports/presentation/cash_settlement_page.dart';
 import 'core/services/firestore_diagnostics_page.dart';
 import 'dart:async';
@@ -73,7 +74,11 @@ Future<void> main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-  } catch (_) {}
+    verifyTestProject();
+  } catch (error) {
+    runApp(MaterialApp(home: TestFirebaseConnectionPage(startupError: testError(error))));
+    return;
+  }
   runApp(const InventoryProApp());
 }
 
@@ -883,6 +888,10 @@ class _InventoryHomeState extends State<InventoryHome> {
                     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CashSettlementPage(admin: true)));
                   },
                 ),
+                ListTile(leading: const Icon(Icons.cloud_outlined), title: const Text('Firebase Connection — TEST'), onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TestFirebaseConnectionPage()));
+                }),
                 ListTile(leading: const Icon(Icons.monitor_heart_outlined), title: const Text('Firestore Diagnostics'), onTap: () {
                   Navigator.pop(context);
                   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FirestoreDiagnosticsPage(diagnostics: controller.diagnostics)));
@@ -1164,8 +1173,9 @@ class _InventoryHomeState extends State<InventoryHome> {
         marathiName: marathiName.text,
         aliases: Product.cleanAliases(aliases.text.split('\n')),
       );
-      } on StateError catch (error) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+      } catch (error) {
+        controller.diagnostics.record('productMutation', 'error', errorCode: testError(error));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(testError(error))));
       }
     }
   }
@@ -1292,8 +1302,9 @@ class _InventoryHomeState extends State<InventoryHome> {
         marathiName: marathiName.text,
         aliases: Product.cleanAliases(aliases.text.split('\n')),
       );
-      } on StateError catch (error) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+      } catch (error) {
+        controller.diagnostics.record('productMutation', 'error', errorCode: testError(error));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(testError(error))));
       }
     }
   }
