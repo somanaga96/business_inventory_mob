@@ -43,7 +43,7 @@ class FirestoreDiagnostics extends ChangeNotifier {
     if (event == 'stop') _active.remove(query);
     _events.add({'at': DateTime.now().toIso8601String(), 'role': role,
       'module': owner ?? module, 'query': query, 'event': event,
-      'estimatedReads': reads, 'documents': documents, if (errorCode != null) 'errorCode': errorCode});
+      'estimatedReads': reads, 'documents': documents, 'errorCode': ?errorCode});
     _prune();
     notifyListeners();
     _flush ??= Timer(const Duration(seconds: 3), () {
