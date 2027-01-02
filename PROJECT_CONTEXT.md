@@ -397,3 +397,6 @@ Order summary uses local transactionDate range; cash balance banner uses local f
 
 ## Phase 5D.2B — Sales Cumulative (test)
 Admin cumulative monthly transaction ranges now use the existing reactive SQLite service; other callers retain Firestore. Existing aggregation, historical costs, expenses, losses, tray quantities, export and filters unchanged. Diagnostics: sqlite:cumulative:range / sqliteCache, zero estimated query reads. Manual payload shadow comparison retained; financial output parity and analyzer pending. BI not migrated. No APK trigger or production changes.
+
+## Expanded migration — BI and Cash Flow (test)
+Admin BI and Cash Flow transaction history use local read models; existing aggregation and cash ledger logic retained. Cashbook settings and manual entries remain Firestore-backed. Debt payment screens, inventory and access management retain server queries pending collection coverage and mutation safety. Manual shadow comparison retained; no APK trigger. Analyzer and financial parity pending.
