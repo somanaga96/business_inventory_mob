@@ -700,6 +700,7 @@ class _InventoryHomeState extends State<InventoryHome> {
       controller.diagnostics.module = const ['Overview','Products','Inventory','Purchase','Purchase History','Orders','Order History','Sales Cumulative','Alerts','Business Summary','History','Product Report','Inventory History','Credit','Credit History','BI','Cash Flow','Reconciliation','Driver Management','Supplier Debt'][tab];
       final views = [
         Dashboard(
+          localHistory: liveShadow,
           products: products,
           controller: controller,
           language: productLanguage,
