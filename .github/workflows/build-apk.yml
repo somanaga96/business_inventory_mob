@@ -2,10 +2,6 @@ name: Build InventoryPro Test APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [phase-5a-local-database]
-    paths:
-      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
