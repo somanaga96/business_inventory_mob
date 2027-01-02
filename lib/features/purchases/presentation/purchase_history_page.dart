@@ -1,3 +1,5 @@
+import '../../../core/storage/history_record.dart';
+import '../../../core/services/test_live_shadow_sync.dart';
 import '../../../app_exports.dart';
 import '../../reports/presentation/supplier_debt_page.dart';
 
@@ -8,10 +10,12 @@ class PurchaseHistoryPage extends StatefulWidget {
   const PurchaseHistoryPage({
     super.key,
     required this.controller,
+    this.localHistory,
     required this.language,
     required this.products,
   });
   final InventoryController controller;
+  final TestLiveShadowSync? localHistory;
   final ProductNameLanguage language;
   final List<Product> products;
 
@@ -28,12 +32,12 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   final searchController = TextEditingController();
   bool _editingMovement = false;
   DateTime? _queryFrom, _queryTo;
-  Stream<QuerySnapshot<Map<String, dynamic>>>? _records;
-  Stream<QuerySnapshot<Map<String, dynamic>>> get records {
+  Stream<List<HistoryRecord>>? _records;
+  Stream<List<HistoryRecord>> get records {
     if (_records == null || _queryFrom != from || _queryTo != to) {
       _queryFrom = from;
       _queryTo = to;
-      _records = widget.controller.transactionsForRange(from, to);
+      _records = widget.localHistory?.historyRecords(from, to) ?? widget.controller.transactionsForRange(from, to).map((snapshot) => snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList());
     }
     return _records!;
   }
@@ -103,7 +107,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   String _money(int paise) => _format(paise / 100);
   int _status(Map<String, dynamic> d) => _duePaise(d) <= 0 ? 1 : _paidPaise(d) > 0 ? 2 : 3;
   List<String> get _statuses => [_text('All', 'அனைத்தும்'), _text('Paid', 'செலுத்தியது'), _text('Partial', 'பகுதி'), _text('Unpaid', 'செலுத்தவில்லை')];
-  Widget _paymentSummary(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+  Widget _paymentSummary(List<HistoryRecord> docs) {
     final paid = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _paidPaise(doc.data()));
     final due = docs.fold<int>(0, (runningTotal, doc) => runningTotal + _duePaise(doc.data()));
     return Padding(
@@ -158,7 +162,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       (_isPurchase(data) ? _qty(data) : -_qty(data));
 
   Future<void> _editMovement(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+    HistoryRecord doc,
   ) async {
     final data = doc.data();
     if (_editingMovement) return;
@@ -424,7 +428,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   }
 
   Future<void> _deleteMovement(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+    HistoryRecord doc,
   ) async {
     final data = doc.data();
     final linked = _isPurchase(data) && data['supplierInitialPaidPaise'] != null;
@@ -474,7 +478,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   }
 
   Future<void> _printAll(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) async {
     final g = Generator(
       ThermalReceiptPrinter.paperSize,
@@ -499,7 +503,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     );
     bytes.addAll(g.hr());
     final byDate =
-        <DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+        <DateTime, List<HistoryRecord>>{};
     for (final doc in docs) {
       final value = _when(doc.data()) ?? DateTime.now();
       final day = DateTime(value.year, value.month, value.day);
@@ -572,7 +576,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   }
 
   List<List<dynamic>> _rows(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) => [
     [
       'Date',
@@ -617,7 +621,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
       );
 
   Future<void> _exportCsv(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) => _share(
     utf8.encode(csv.encode(_rows(docs))),
     'purchase_history.csv',
@@ -625,7 +629,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   );
 
   Future<void> _exportExcel(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) async {
     final book = xlsx.Excel.createExcel();
     final sheet = book['Purchase history'];
@@ -652,7 +656,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   }
 
   Future<void> _exportPdf(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) async {
     final pdf = pw.Document();
     final rows = _rows(docs);
@@ -684,7 +688,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     await _share(await pdf.save(), 'purchase_history.pdf', 'application/pdf');
   }
 
-  void _export(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+  void _export(List<HistoryRecord> docs) {
     showModalBottomSheet<void>(
       context: context,
       builder: (sheet) => SafeArea(
@@ -721,7 +725,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
     );
   }
 
-  Widget _movementRow(QueryDocumentSnapshot<Map<String, dynamic>> doc, int index) {
+  Widget _movementRow(HistoryRecord doc, int index) {
     final data = doc.data();
     final open = expandedId == doc.id;
     final code = _isExpense(data) ? 'E' : _isPurchase(data) ? 'B' : 'L';
@@ -782,11 +786,13 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
   @override
   Widget build(
     BuildContext context,
-  ) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+  ) => StreamBuilder<List<HistoryRecord>>(
     stream: records,
     builder: (context, snapshot) {
+      if (snapshot.hasError) return const Center(child: Text('History unavailable. Check synchronization.'));
+      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
       final docs =
-          (snapshot.data?.docs ?? []).where((doc) {
+          (snapshot.data ?? []).where((doc) {
             final d = doc.data();
             final search =
                 '${d['productName'] ?? ''} ${d['party'] ?? ''} ${d['city'] ?? ''} ${d['note'] ?? ''}'
@@ -801,7 +807,7 @@ class _PurchaseHistoryPageState extends State<PurchaseHistoryPage> {
           );
       final sum = docs.fold<double>(0, (v, doc) => v + _total(doc.data()));
       final byDate =
-          <DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+          <DateTime, List<HistoryRecord>>{};
       for (final doc in docs) {
         final value = _when(doc.data()) ?? DateTime.now();
         final day = DateTime(value.year, value.month, value.day);
