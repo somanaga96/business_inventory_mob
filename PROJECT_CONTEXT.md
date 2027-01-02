@@ -388,3 +388,6 @@ Phase 5C device comparison: 1223 local/server transactions, zero missing/extra/d
 
 ## Phase 5D — local read migration foundation
 Existing automatic shadow service retained. Added versioned tagged payload decoder, round-trip and version rejection tests, and Admin local-only transaction type count preview. Preview reads SQLite only; reference resolution constructs references without fetching. No financial calculations or production screen data sources changed. Trusted journal coverage, financial parity, role authorization and device validation remain release gates. Push strict analyzer only; APK manual.
+
+## Phase 5D.2A — Admin history migration (experimental)
+Admin test Order History and Purchase History use reactive SQLite date ranges through HistoryRecord. Date filtering matches transactionDate server bounds; sort preserves timestamp and ID order. Existing calculations and Firestore mutations retained; non-admin history remains on original queries. Old credit collections and linked driver/supplier screens remain Firestore-backed. History blocks when local sync or listener is not ready. Full shadow comparison remains available in Admin diagnostics; financial parity, date boundary tests, edit/delete and security validation pending. No production changes; manual APK only.
