@@ -47,6 +47,17 @@ class _TestShadowSyncPageState extends State<TestShadowSyncPage> {
           OutlinedButton(onPressed: service.busy || comparing ? null : compare,
             child: const Text('Sync and compare with server')),
           const Text('Full comparison consumes historical reads. Avoid concurrent changes. Estimates exclude index reads and failed requests.'),
+          OutlinedButton(
+            onPressed: service.busy || comparing ? null : () {
+              try {
+                final types = service.previewTransactionTypes();
+                setState(() => report = 'Local-only transaction counts\n${types.entries.map((entry) => '${entry.key}: ${entry.value}').join('\n')}\nNo Firestore reads requested.');
+              } catch (error) {
+                setState(() => report = testError(error));
+              }
+            },
+            child: const Text('Preview local transactions'),
+          ),
           SelectableText(report),
         ]),
       );
