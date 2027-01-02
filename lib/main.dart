@@ -543,7 +543,7 @@ class _InventoryHomeState extends State<InventoryHome> {
 
   late final InventoryController controller;
   bool firebaseReady = false;
-  late final inventoryStream = controller.products;
+  late final inventoryStream = liveShadow?.additionalRecords('inventory', controller.diagnostics, 'Inventory').map((records) => records.map((record) => Product.fromData(record.id, record.data())).toList()) ?? controller.products;
   bool productNumberMigrationStarted = false;
   final sample = const [
     Product(
@@ -598,6 +598,9 @@ class _InventoryHomeState extends State<InventoryHome> {
   Widget build(BuildContext context) => StreamBuilder<List<Product>>(
     stream: firebaseReady ? inventoryStream : null,
     builder: (context, snapshot) {
+      if (liveShadow != null && (snapshot.hasError || !snapshot.hasData)) {
+        return Scaffold(body: Center(child: Text(snapshot.hasError ? 'Inventory unavailable. Check synchronization.' : 'Synchronizing inventory…')));
+      }
       final products = snapshot.data ?? sample;
       if (firebaseReady &&
           snapshot.hasData &&
