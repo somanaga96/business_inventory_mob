@@ -721,6 +721,7 @@ class _InventoryHomeState extends State<InventoryHome> {
           language: productLanguage,
         ),
         PurchaseHistoryPage(
+          localHistory: liveShadow,
           controller: controller,
           language: productLanguage,
           products: products,
@@ -733,6 +734,7 @@ class _InventoryHomeState extends State<InventoryHome> {
           showLastCompletedOrder: true,
         ),
         BillsHistory(
+          localHistory: liveShadow,
           controller: controller,
           products: products,
           language: productLanguage,
