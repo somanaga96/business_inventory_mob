@@ -1,5 +1,6 @@
 import 'core/services/test_auth_gate.dart';
 import 'core/services/test_shadow_sync_page.dart';
+import 'core/services/test_live_shadow_sync.dart';
 import 'core/services/test_data_generator.dart';
 import 'core/services/test_firebase_connection.dart';
 import 'features/reports/presentation/cash_settlement_page.dart';
@@ -575,14 +576,20 @@ class _InventoryHomeState extends State<InventoryHome> {
     };
     unawaited(restoreProductLanguage());
     controller = InventoryController(role: widget.user.role.name);
+    if (widget.user.role == UserRole.admin) {
+      liveShadow = TestLiveShadowSync(widget.user.username)..start();
+    }
     try {
       FirebaseFirestore.instance;
       firebaseReady = true;
     } catch (_) {}
   }
 
+  TestLiveShadowSync? liveShadow;
+
   @override
   void dispose() {
+    liveShadow?.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -894,7 +901,7 @@ class _InventoryHomeState extends State<InventoryHome> {
                 if (widget.user.role == UserRole.admin)
                   ListTile(leading: const Icon(Icons.sync), title: const Text('SQLite Shadow Sync'), onTap: () {
                     Navigator.pop(context);
-                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TestShadowSyncPage(account: widget.user.username)));
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TestShadowSyncPage(service: liveShadow!)));
                   }),
                 ListTile(leading: const Icon(Icons.science_outlined), title: const Text('Test Data Generator'), onTap: () {
                   Navigator.pop(context);
