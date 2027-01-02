@@ -29,6 +29,8 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
   bool busy = false;
   int reads = 0;
   int listenerReads = 0;
+  int serverSnapshots = 0;
+  String listenerStatus = 'Connecting';
   int records = 0;
   String status = 'Starting';
   DateTime? lastSuccess;
@@ -47,6 +49,7 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
         });
       }
       _serverSeen = false;
+      listenerStatus = 'Connecting';
       _listener = FirebaseFirestore.instance.collection('syncChanges')
           .where('collection', isEqualTo: collection)
           .orderBy('committedAt', descending: true)
@@ -55,24 +58,27 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
         if (_closed) return;
         if (snapshot.metadata.isFromCache) {
           _serverSeen = false;
-          status = 'Waiting for server / cached data';
+          listenerStatus = 'Waiting for server / cached data';
           notifyListeners();
           return;
         }
+        serverSnapshots++;
+        listenerStatus = 'Connected';
         final latest = snapshot.docs.isEmpty ? null : snapshot.docs.first.id;
         final shouldRefresh = !_serverSeen || latest != _latestEvent;
         _serverSeen = true;
         _latestEvent = latest;
         listenerReads += snapshot.docChanges.length;
+        notifyListeners();
         if (shouldRefresh) unawaited(refresh());
       }, onError: (Object error) {
         if (_closed) return;
-        status = testError(error);
-        notifyListeners();
+        listenerStatus = testError(error);
         final previous = _listener;
         _listener = null;
         unawaited(previous?.cancel());
         _serverSeen = false;
+        notifyListeners();
         _scheduleRetry();
       });
       unawaited(refresh());
@@ -85,7 +91,7 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
 
   void _scheduleRetry() {
     if (_closed) return;
-    _retry?.cancel();
+    if (_retry?.isActive ?? false) return;
     _retry = Timer(const Duration(seconds: 15), () {
       if (_closed) return;
       if (_listener == null) {
@@ -130,7 +136,12 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
         if (_closed) return;
         verifyTestAccount();
         records = local.readCollection(collection).length;
-        _retry?.cancel();
+        // A successful pull must not cancel a disconnected listener retry.
+        if (_listener != null && _serverSeen) {
+          _retry?.cancel();
+        } else if (_listener == null) {
+          _scheduleRetry();
+        }
         lastSuccess = DateTime.now();
         status = 'Synchronized (experimental)';
       }
