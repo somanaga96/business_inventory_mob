@@ -242,6 +242,38 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
     }
   }
 
+  Stream<List<HistoryRecord>> additionalRecords(String path, FirestoreDiagnostics diagnostics,
+      String owner) => Stream<List<HistoryRecord>>.multi((target) {
+    DateTime? emitted;
+    void publish() {
+      if (_closed) { target.closeSync(); return; }
+      if (additionalStatus[path] == 'Synchronizing' || _additionalPending.contains(path)) return;
+      if (!_additionalConnected.contains(path) ||
+          additionalStatus[path] != 'Synchronized (experimental)' ||
+          additionalLastSuccess[path] == null) {
+        emitted = null;
+        target.addErrorSync(StateError('Local $path not ready'));
+        return;
+      }
+      if (emitted == additionalLastSuccess[path]) return;
+      try {
+        verifyTestAccount();
+        final result = _database!.readCollection(path).entries.map((entry) =>
+          HistoryRecord(entry.key, FirestoreSyncSource.decodeDocument(entry.value,
+            reference: FirebaseFirestore.instance.doc))).toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
+        diagnostics.record('sqlite:$path', 'sqliteCache', documents: result.length, owner: owner);
+        emitted = additionalLastSuccess[path];
+        target.addSync(result);
+      } catch (error, stack) {
+        target.addErrorSync(error, stack);
+      }
+    }
+    addListener(publish);
+    target.onCancel = () => removeListener(publish);
+    publish();
+  });
+
   Stream<List<HistoryRecord>> historyRecords(DateTime from, DateTime to,
       {bool descending = false}) => _watchHistory(from, to, descending: descending);
 
