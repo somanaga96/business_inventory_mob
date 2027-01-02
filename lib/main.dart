@@ -741,7 +741,7 @@ class _InventoryHomeState extends State<InventoryHome> {
           language: productLanguage,
           showDailySummary: true,
         ),
-        CumulativeHistoryPage(controller: controller, products: products),
+        CumulativeHistoryPage(controller: controller, products: products, localHistory: liveShadow),
         Alerts(products: products, language: productLanguage, controller: controller),
         BusinessSummary(controller: controller),
         HistoryPage(
