@@ -1,3 +1,5 @@
+import '../../../core/storage/history_record.dart';
+import '../../../core/services/test_live_shadow_sync.dart';
 import '../../../app_exports.dart';
 import '../../reports/presentation/cash_flow_page.dart';
 
@@ -81,7 +83,9 @@ class Dashboard extends StatelessWidget {
     required this.controller,
     required this.language,
     required this.openTab,
+    this.localHistory,
   });
+  final TestLiveShadowSync? localHistory;
 
   final List<Product> products;
   final InventoryController controller;
@@ -98,7 +102,7 @@ class Dashboard extends StatelessWidget {
     final lowStock = products.where((product) => product.low).length;
     return ResponsivePage(
       children: [
-        BillsOverviewCard(controller: controller, openBills: () => openTab(6)),
+        BillsOverviewCard(localHistory: localHistory, controller: controller, openBills: () => openTab(6)),
         const SizedBox(height: 14),
         LayoutBuilder(builder: (context, constraints) {
           final inventory = InventorySummaryBanner(
@@ -107,6 +111,7 @@ class Dashboard extends StatelessWidget {
             onTap: () => openTab(2),
           );
           final cash = CashBalanceBanner(
+            localHistory: localHistory,
             controller: controller,
             onTap: () => openTab(16),
           );
@@ -185,7 +190,9 @@ class BillsOverviewCard extends StatefulWidget {
     super.key,
     required this.controller,
     required this.openBills,
+    this.localHistory,
   });
+  final TestLiveShadowSync? localHistory;
 
   final InventoryController controller;
   final VoidCallback openBills;
@@ -196,6 +203,17 @@ class BillsOverviewCard extends StatefulWidget {
 
 class _BillsOverviewCardState extends State<BillsOverviewCard> {
   DateTime selectedDate = DateTime.now();
+  DateTime? _streamDate;
+  Stream<List<HistoryRecord>>? _records;
+  Stream<List<HistoryRecord>> get records {
+    if (_records == null || _streamDate != selectedDate) {
+      _streamDate = selectedDate;
+      _records = widget.localHistory?.dashboardRecords(widget.controller.diagnostics, day: selectedDate) ??
+        widget.controller.transactionsForDate(selectedDate).map((snapshot) =>
+          snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList());
+    }
+    return _records!;
+  }
 
   String _dateLabel(DateTime date) =>
       '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
@@ -206,13 +224,15 @@ class _BillsOverviewCardState extends State<BillsOverviewCard> {
 
   @override
   Widget build(BuildContext context) =>
-      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: widget.controller.transactionsForDate(selectedDate),
+      StreamBuilder<List<HistoryRecord>>(
+        stream: records,
         builder: (context, snapshot) {
+          if (snapshot.hasError) return const Card(child: ListTile(title: Text('Order summary unavailable'), subtitle: Text('Check synchronization')));
+          if (!snapshot.hasData) return const Card(child: ListTile(title: Text('Loading order summary')));
           final billPattern = RegExp(r'^\d{2}_[A-Z][a-z]{2}_\d{4}_\d+$');
           final bills = <String>{};
           var totalValue = 0.0;
-          for (final doc in snapshot.data?.docs ?? []) {
+          for (final doc in snapshot.data ?? []) {
             final data = doc.data();
             final billNumber = data['note']?.toString() ?? '';
             if (!billPattern.hasMatch(billNumber)) continue;
