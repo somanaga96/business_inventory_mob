@@ -1,8 +1,10 @@
+import '../../../core/storage/history_record.dart';
+import '../../../core/services/test_live_shadow_sync.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../inventory/application/controllers/inventory_controller.dart';
 
-typedef _Doc = QueryDocumentSnapshot<Map<String, dynamic>>;
+typedef _Doc = HistoryRecord;
 
 int _number(Object? value) => value is num ? value.round() : 0;
 String _money(int paise) => 'Rs ${(paise / 100).toStringAsFixed(2)}';
@@ -18,7 +20,8 @@ int _paid(Map<String, dynamic> d) {
 int _due(Map<String, dynamic> d) => _purchaseValue(d) - _paid(d);
 
 class SupplierDebtPage extends StatefulWidget {
-  const SupplierDebtPage({super.key, this.purchaseId, this.controller});
+  const SupplierDebtPage({super.key, this.purchaseId, this.controller, this.localHistory});
+  final TestLiveShadowSync? localHistory;
   final InventoryController? controller;
   final String? purchaseId;
   @override
@@ -27,7 +30,12 @@ class SupplierDebtPage extends StatefulWidget {
 
 class _SupplierDebtPageState extends State<SupplierDebtPage> {
   final collection = FirebaseFirestore.instance.collection('transactions');
-  late final records = widget.controller?.supplierPurchases ?? collection.where('type', isEqualTo: 'Purchase').snapshots(includeMetadataChanges: true);
+  late final records = widget.localHistory != null && widget.controller != null
+      ? widget.localHistory!.debtRecords(widget.controller!.diagnostics, 'Supplier Debt').map((docs) => (
+        docs: docs.where((doc) => doc.data()['type'] == 'Purchase').toList(), verified: true))
+      : (widget.controller?.supplierPurchases ?? collection.where('type', isEqualTo: 'Purchase').snapshots(includeMetadataChanges: true))
+        .map((snapshot) => (docs: snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList(),
+          verified: !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites));
   String query = '';
   String city = '';
   late int status = widget.purchaseId != null ? 2 : 0;
@@ -190,7 +198,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+  Widget build(BuildContext context) => StreamBuilder<({List<HistoryRecord> docs, bool verified})>(
     stream: records,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
@@ -217,7 +225,7 @@ class _SupplierDebtPageState extends State<SupplierDebtPage> {
       }).toList();
       final purchases = filtered.expand((entry) => entry.value).fold<int>(0, (runningTotal, doc) => runningTotal + _purchaseValue(doc.data()));
       final total = filtered.expand((entry) => entry.value).fold<int>(0, (runningTotal, doc) => runningTotal + _due(doc.data()));
-      final verified = !data.metadata.isFromCache && !data.metadata.hasPendingWrites;
+      final verified = data.verified;
       return ListView(padding: const EdgeInsets.all(16), children: [
         Text('Supplier Debt', style: Theme.of(context).textTheme.headlineSmall),
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
