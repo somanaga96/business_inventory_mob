@@ -1,3 +1,4 @@
+import '../../../core/storage/sales2_day_cache.dart';
 import '../../../core/storage/history_record.dart';
 import '../../../core/services/test_live_shadow_sync.dart';
 import '../../reports/presentation/driver_ledger_page.dart';
@@ -37,7 +38,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   Stream<List<HistoryRecord>> get history {
     if (_history == null || _historyDate != selectedDate) {
       _historyDate = selectedDate;
-      _history = widget.localHistory?.historyRecords(selectedDate, selectedDate, descending: true) ?? widget.controller.transactionsForDate(selectedDate).map((snapshot) => snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList());
+      _history = widget.localHistory?.historyRecords(selectedDate, selectedDate, descending: true) ?? (widget.todayOnly ? sales2DayCache(widget.controller.transactionsForDate(selectedDate), selectedDate, widget.controller.diagnostics) : widget.controller.transactionsForDate(selectedDate).map((snapshot) => snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList()));
     }
     return _history!;
   }
