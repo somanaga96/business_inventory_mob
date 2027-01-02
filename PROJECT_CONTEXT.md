@@ -406,3 +406,6 @@ Test backend adds trackInventory, trackCashBook and trackCashBookEntries alongsi
 
 ## Automatic multi-collection shadow synchronization
 Inventory, cashBook and cashBook/main/entries now have independent latest-journal listeners, queued incremental pulls, local counts and last-success timestamps. Reconnect triggers catch-up; foreground resume and five-minute foreground timer retry missing listeners and drain all additional paths. Existing transaction sync remains intact. Additional collections remain shadow-only; no UI source switch. Manual comparisons consume full server reads. Strict analyzer, deployment coverage, automatic CRUD and financial parity remain unverified. APK manual only, production unchanged.
+
+## Admin inventory and cashbook local read migration
+Admin product stream uses synchronized inventory payloads via shared Product.fromData decoder; non-admin streams unchanged. Admin Home and Cash Flow use local cashBook/main settings and manual entries, with existing ledger formulas and server writes retained. Local readiness errors block display rather than using sample inventory. Diagnostics sqlite:inventory, sqlite:cashBook, sqlite:cashBook/main/entries. Cross-collection atomic consistency, stale stock window, automatic CRUD validation and strict analyzer remain pending; test only, no APK trigger.
