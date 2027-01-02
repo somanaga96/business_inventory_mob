@@ -1,3 +1,5 @@
+import '../../../core/storage/history_record.dart';
+import '../../../core/services/test_live_shadow_sync.dart';
 import '../../reports/presentation/driver_ledger_page.dart';
 import '../../../app_exports.dart';
 import 'daily_collection_summary.dart';
@@ -9,6 +11,7 @@ class BillsHistory extends StatefulWidget {
   const BillsHistory({
     super.key,
     required this.controller,
+    this.localHistory,
     required this.products,
     required this.language,
     this.todayOnly = false,
@@ -19,6 +22,7 @@ class BillsHistory extends StatefulWidget {
   final bool readOnly;
   final bool showDailySummary;
   final InventoryController controller;
+  final TestLiveShadowSync? localHistory;
   final List<Product> products;
   final ProductNameLanguage language;
   @override
@@ -28,6 +32,15 @@ class BillsHistory extends StatefulWidget {
 class _BillsHistoryState extends State<BillsHistory> {
   DateTime selectedDate = DateTime.now();
   Timer? _dayTimer;
+  DateTime? _historyDate;
+  Stream<List<HistoryRecord>>? _history;
+  Stream<List<HistoryRecord>> get history {
+    if (_history == null || _historyDate != selectedDate) {
+      _historyDate = selectedDate;
+      _history = widget.localHistory?.historyRecords(selectedDate, selectedDate, descending: true) ?? widget.controller.transactionsForDate(selectedDate).map((snapshot) => snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList());
+    }
+    return _history!;
+  }
   String paymentFilter = 'All';
 
   @override
@@ -66,7 +79,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   }
 
   List<List<dynamic>> exportRows(
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
+    Map<String, List<HistoryRecord>> grouped,
   ) {
     final rows = <List<dynamic>>[
       [
@@ -118,7 +131,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   }
 
   List<List<dynamic>> billTotalRows(
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
+    Map<String, List<HistoryRecord>> grouped,
   ) {
     final rows = <List<dynamic>>[
       [
@@ -180,7 +193,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   );
 
   Future<void> exportCsv(
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
+    Map<String, List<HistoryRecord>> grouped,
   ) async {
     final content = csv.encode(exportRows(grouped));
     await shareExport(
@@ -191,7 +204,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   }
 
   Future<void> exportExcel(
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
+    Map<String, List<HistoryRecord>> grouped,
   ) async {
     final workbook = xlsx.Excel.createExcel();
     final sheet = workbook['Order summary'];
@@ -225,12 +238,12 @@ class _BillsHistoryState extends State<BillsHistory> {
   }
 
   Future<void> exportPdf(
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
+    Map<String, List<HistoryRecord>> grouped,
   ) async {
     // Built-in PDF fonts do not support the rupee glyph.
     String pdfText(String value) => value.replaceAll(RegExp(r'₹\s*'), 'Rs ');
     final document = pw.Document();
-    double billTotal(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) =>
+    double billTotal(List<HistoryRecord> docs) =>
         docs.fold(0.0, (total, doc) {
           final data = doc.data();
           final quantity = (data['quantity'] as num?)?.toDouble() ?? 0;
@@ -533,7 +546,7 @@ class _BillsHistoryState extends State<BillsHistory> {
 
   Future<List<int>> _receiptBytes(
     String billNumber,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) async {
     final generator = Generator(
       ThermalReceiptPrinter.paperSize,
@@ -617,7 +630,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   Future<void> _printHistoryBill(
     BuildContext context,
     String billNumber,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) async {
     if (docs.isEmpty) {
       if (context.mounted) {
@@ -645,7 +658,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   // ignore: unused_element
   Future<void> _editTodayOrder(
     String orderNumber,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) async {
     if (widget.readOnly) return;
     final first = docs.first.data();
@@ -837,7 +850,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   // ignore: unused_element
   Future<void> _deleteTodayOrder(
     String orderNumber,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    List<HistoryRecord> docs,
   ) async {
     if (widget.readOnly) return;
     final confirmed = await showDialog<bool>(
@@ -889,7 +902,7 @@ class _BillsHistoryState extends State<BillsHistory> {
 
   Future<void> _printSelectedDate(
     BuildContext context,
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
+    Map<String, List<HistoryRecord>> grouped,
   ) async {
     if (grouped.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -903,7 +916,7 @@ class _BillsHistoryState extends State<BillsHistory> {
   }
 
   Future<List<int>> _summaryBytes(
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
+    Map<String, List<HistoryRecord>> grouped,
   ) async {
     final generator = Generator(
       ThermalReceiptPrinter.paperSize,
@@ -1026,7 +1039,7 @@ class _BillsHistoryState extends State<BillsHistory> {
 
   void showExportOptions(
     BuildContext context,
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> grouped,
+    Map<String, List<HistoryRecord>> grouped,
   ) => showModalBottomSheet<void>(
     context: context,
     builder: (sheetContext) => SafeArea(
@@ -1145,14 +1158,14 @@ class _BillsHistoryState extends State<BillsHistory> {
   @override
   Widget build(
     BuildContext context,
-  ) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    // Query the selected day directly so this page only receives the records
-    // needed for the date the user is viewing.
-    stream: widget.controller.transactionsForDate(selectedDate),
+  ) => StreamBuilder<List<HistoryRecord>>(
+    stream: history,
     builder: (context, snapshot) {
+      if (snapshot.hasError) return const Center(child: Text('History unavailable. Check synchronization.'));
+      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
       final grouped =
-          <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
-      for (final doc in snapshot.data?.docs ?? []) {
+          <String, List<HistoryRecord>>{};
+      for (final doc in snapshot.data ?? []) {
         final data = doc.data();
         final rawDate = data['transactionDate'] ?? data['createdAt'];
         final date = rawDate is Timestamp ? rawDate.toDate() : null;
