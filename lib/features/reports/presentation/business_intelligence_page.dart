@@ -1,3 +1,5 @@
+import '../../../core/storage/history_record.dart';
+import '../../../core/services/test_live_shadow_sync.dart';
 import '../../../app_exports.dart';
 import 'dart:math' as math;
 import '../../bills/presentation/daily_collection_summary.dart';
@@ -5,7 +7,8 @@ import 'package:excel_plus/excel_plus.dart' as xlsx;
 import 'package:pdf/widgets.dart' as pw;
 
 class BusinessIntelligencePage extends StatefulWidget {
-  const BusinessIntelligencePage({super.key, required this.controller, required this.products, required this.language});
+  const BusinessIntelligencePage({super.key, required this.controller, required this.products, required this.language, this.localHistory});
+  final TestLiveShadowSync? localHistory;
   final InventoryController controller;
   final List<Product> products;
   final ProductNameLanguage language;
@@ -45,7 +48,7 @@ class _Insight {
 }
 
 class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> records = widget.controller.transactions;
+  late final Stream<List<HistoryRecord>> records = widget.localHistory?.reportRecords(widget.controller.diagnostics, 'BI') ?? widget.controller.transactions.map((snapshot) => snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList());
   DateTime from = DateTime.now().subtract(const Duration(days: 29));
   DateTime to = DateTime.now();
   String section = 'Customers';
@@ -141,7 +144,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+  Widget build(BuildContext context) => StreamBuilder<List<HistoryRecord>>(
     stream: records,
     builder: (context, snapshot) {
       if (snapshot.hasError) return const Center(child: Text('Unable to load business data'));
@@ -158,7 +161,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
       double purchases = 0, expenses = 0, losses = 0, collected = 0, oldCollected = 0, allDue = 0;
       int incompletePayments = 0, unknownLoss = 0;
       DateTime? firstRecord;
-      for (final doc in snapshot.data!.docs) {
+      for (final doc in snapshot.data!) {
         final d = doc.data();
         final date = dateOf(d);
         if (date == null) continue;
@@ -238,7 +241,7 @@ class _BusinessIntelligencePageState extends State<BusinessIntelligencePage> {
       final daily = <DateTime, double>{};
       final matching = <Map<String, dynamic>>[];
       final allMatching = <Map<String, dynamic>>[];
-      for (final doc in snapshot.data!.docs) {
+      for (final doc in snapshot.data!) {
         final d = doc.data();
         final date = dateOf(d);
         if (date == null) continue;
