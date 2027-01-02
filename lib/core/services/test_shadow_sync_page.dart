@@ -72,6 +72,11 @@ class _TestShadowSyncPageState extends State<TestShadowSyncPage> {
             },
             child: const Text('Preview local transactions'),
           ),
+          for (final path in TestLiveShadowSync.additionalPaths)
+            Card(child: ListTile(
+              title: Text(path),
+              subtitle: Text('${service.additionalStatus[path] ?? "Starting"}\nLocal records: ${service.additionalCounts[path] ?? "Pending"}\nLast sync: ${service.additionalLastSuccess[path] ?? "Not yet"}'),
+            )),
           const Text('Additional collection tests: deploy the test journal backend first. Full comparison uses server reads.'),
           for (final path in ['inventory', 'cashBook', 'cashBook/main/entries'])
             OutlinedButton(onPressed: service.busy || comparing ? null : () => compareAdditional(path),
