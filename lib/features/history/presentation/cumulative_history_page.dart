@@ -1,3 +1,5 @@
+import '../../../core/storage/history_record.dart';
+import '../../../core/services/test_live_shadow_sync.dart';
 import '../../../app_exports.dart';
 import 'dart:math' as math;
 import 'package:excel_plus/excel_plus.dart' as xlsx;
@@ -15,7 +17,8 @@ _Totals _add(_Totals? a, _Totals b) => (
 );
 
 class CumulativeHistoryPage extends StatefulWidget {
-  const CumulativeHistoryPage({super.key, required this.controller, required this.products, this.showAmounts = true, this.todayOnly = false, this.language});
+  const CumulativeHistoryPage({super.key, required this.controller, required this.products, this.showAmounts = true, this.todayOnly = false, this.language, this.localHistory});
+  final TestLiveShadowSync? localHistory;
   final bool showAmounts;
   final bool todayOnly;
   final ProductNameLanguage? language;
@@ -35,15 +38,15 @@ class CumulativeHistoryPage extends StatefulWidget {
 
 class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
   DateTime? _queryFrom, _queryTo;
-  Stream<QuerySnapshot<Map<String, dynamic>>>? _records;
-  Stream<QuerySnapshot<Map<String, dynamic>>> get records {
+  Stream<List<HistoryRecord>>? _records;
+  Stream<List<HistoryRecord>> get records {
     final now = DateTime.now();
     final from = widget.todayOnly ? DateTime(now.year, now.month, now.day) : month;
     final to = widget.todayOnly ? from : DateTime(month.year, month.month + 1, 0);
     if (_records == null || _queryFrom != from || _queryTo != to) {
       _queryFrom = from;
       _queryTo = to;
-      _records = widget.controller.transactionsForRange(from, to);
+      _records = widget.localHistory?.cumulativeRecords(from, to, widget.controller.diagnostics) ?? widget.controller.transactionsForRange(from, to).map((snapshot) => snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList());
     }
     return _records!;
   }
@@ -265,7 +268,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+  Widget build(BuildContext context) => StreamBuilder<List<HistoryRecord>>(
     stream: records,
     builder: (context, snapshot) {
       if (snapshot.hasError) return const Center(child: Text('Unable to load sales'));
@@ -274,7 +277,7 @@ class _CumulativeHistoryPageState extends State<CumulativeHistoryPage> {
       final traySizes = <String, int>{};
       final grouped = <String, Map<String, _Totals>>{};
       final deductions = <String, List<_Deduction>>{};
-      for (final doc in snapshot.data?.docs ?? []) {
+      for (final doc in snapshot.data ?? []) {
         final data = doc.data();
         final stamp = data['transactionDate'] ?? data['createdAt'];
         if (stamp is! Timestamp) continue;
