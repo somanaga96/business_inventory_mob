@@ -1,3 +1,5 @@
+import '../../../core/storage/history_record.dart';
+import '../../../core/services/test_live_shadow_sync.dart';
 import '../../../app_exports.dart';
 
 class DebtPage extends StatefulWidget {
@@ -7,9 +9,11 @@ class DebtPage extends StatefulWidget {
     this.readOnly = false,
     this.showHistory = false,
     this.driverCollected = false,
+    this.localHistory,
   });
 
   final InventoryController controller;
+  final TestLiveShadowSync? localHistory;
   final bool readOnly;
   final bool showHistory;
   final bool driverCollected;
@@ -19,6 +23,9 @@ class DebtPage extends StatefulWidget {
 }
 
 class _DebtPageState extends State<DebtPage> {
+  late final records = widget.localHistory?.debtRecords(widget.controller.diagnostics, 'Credit')
+      .map((docs) => docs.where((doc) => doc.data()['isCredit'] == true).toList()) ??
+      widget.controller.creditSales.map((snapshot) => snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList());
   DateTime? from;
   DateTime? to;
   String customerQuery = '';
@@ -65,7 +72,7 @@ class _DebtPageState extends State<DebtPage> {
     if (value != null && mounted) setState(() { if (isFrom) { from = value; } else { to = value; } });
   }
 
-  Future<void> _recordPayment(String bill, List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, double remaining) async {
+  Future<void> _recordPayment(String bill, List<HistoryRecord> docs, double remaining) async {
     final amount = TextEditingController(text: remaining.toStringAsFixed(2));
     final confirmed = await showDialog<bool>(
       context: context,
@@ -98,11 +105,11 @@ class _DebtPageState extends State<DebtPage> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-    stream: widget.controller.creditSales,
+  Widget build(BuildContext context) => StreamBuilder<List<HistoryRecord>>(
+    stream: records,
     builder: (context, snapshot) {
-      final grouped = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
-      for (final doc in snapshot.data?.docs ?? []) {
+      final grouped = <String, List<HistoryRecord>>{};
+      for (final doc in snapshot.data ?? []) {
         if (!_matches(doc.data())) continue;
         final bill = '${doc.data()['note'] ?? ''}'.trim();
         final data = doc.data();
