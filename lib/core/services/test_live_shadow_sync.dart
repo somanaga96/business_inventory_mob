@@ -164,6 +164,10 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
       {DateTime? day}) => _watchHistory(day, day, descending: true,
         diagnostics: diagnostics);
 
+  Stream<List<HistoryRecord>> reportRecords(FirestoreDiagnostics diagnostics,
+      String owner) => _watchHistory(null, null, descending: true,
+        diagnostics: diagnostics, owner: owner);
+
   Stream<List<HistoryRecord>> cumulativeRecords(DateTime from, DateTime to,
       FirestoreDiagnostics diagnostics) => _watchHistory(from, to,
         descending: false, diagnostics: diagnostics, owner: 'Sales Cumulative');
@@ -206,7 +210,7 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
             return b.id.compareTo(a.id);
           });
         }
-        diagnostics?.record(owner == 'Sales Cumulative' ? 'sqlite:cumulative:range' : from == null ? 'sqlite:dashboard:all' : 'sqlite:dashboard:day',
+        diagnostics?.record(owner == 'Sales Cumulative' ? 'sqlite:cumulative:range' : owner == 'Overview' ? (from == null ? 'sqlite:dashboard:all' : 'sqlite:dashboard:day') : 'sqlite:report:$owner',
           'sqliteCache', documents: result.length, owner: owner);
         target.addSync(result);
         emitted = lastSuccess;
