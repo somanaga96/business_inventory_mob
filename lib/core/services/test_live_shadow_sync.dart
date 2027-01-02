@@ -37,6 +37,88 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
   String status = 'Starting';
   DateTime? lastSuccess;
 
+  static const additionalPaths = ['inventory', 'cashBook', 'cashBook/main/entries'];
+  final _additionalListeners = <String, StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>{};
+  final additionalStatus = <String, String>{};
+  final additionalCounts = <String, int>{};
+  final additionalLastSuccess = <String, DateTime>{};
+  final _additionalLatest = <String, String?>{};
+  final _additionalConnected = <String>{};
+  final _additionalPending = <String>{};
+  Future<void>? _additionalWork;
+
+  void _startAdditional() {
+    if (_closed) return;
+    verifyTestAccount();
+    for (final path in additionalPaths) {
+      if (_additionalListeners.containsKey(path)) continue;
+      additionalStatus[path] = 'Connecting';
+      _additionalListeners[path] = FirebaseFirestore.instance.collection('syncChanges')
+          .where('collection', isEqualTo: path)
+          .orderBy('committedAt', descending: true)
+          .orderBy(FieldPath.documentId, descending: true)
+          .limit(1).snapshots(includeMetadataChanges: true).listen((snapshot) {
+        if (_closed) return;
+        if (snapshot.metadata.isFromCache) {
+          _additionalConnected.remove(path);
+          additionalStatus[path] = 'Waiting for server';
+          notifyListeners();
+          return;
+        }
+        final latest = snapshot.docs.isEmpty ? null : snapshot.docs.first.id;
+        final changed = !_additionalConnected.contains(path) || _additionalLatest[path] != latest;
+        _additionalConnected.add(path);
+        _additionalLatest[path] = latest;
+        listenerReads += snapshot.docChanges.length;
+        if (changed) {
+          _queueAdditional([path]);
+        }
+      }, onError: (Object error) {
+        if (_closed) return;
+        _additionalConnected.remove(path);
+        unawaited(_additionalListeners.remove(path)?.cancel());
+        additionalStatus[path] = testError(error);
+        notifyListeners();
+      });
+    }
+  }
+
+  void _queueAdditional(Iterable<String> paths) {
+    if (_closed) return;
+    _additionalPending.addAll(paths);
+    _additionalWork ??= Future<void>.microtask(_drainAdditional).whenComplete(() {
+      _additionalWork = null;
+      if (!_closed && _additionalPending.isNotEmpty) {
+        _queueAdditional(const []);
+      }
+    });
+  }
+
+  Future<void> _drainAdditional() async {
+    while (!_closed && _additionalPending.isNotEmpty) {
+      final path = _additionalPending.first;
+      _additionalPending.remove(path);
+      additionalStatus[path] = 'Synchronizing';
+      notifyListeners();
+      try {
+        await refresh();
+        if (_closed) return;
+        verifyTestAccount();
+        if (_sync == null || _database == null) throw StateError('Local session unavailable');
+        await _sync!.synchronize(path);
+        if (_closed) return;
+        verifyTestAccount();
+        additionalCounts[path] = _database!.readCollection(path).length;
+        additionalLastSuccess[path] = DateTime.now();
+        additionalStatus[path] = _additionalConnected.contains(path)
+            ? 'Synchronized (experimental)' : 'Synced; listener disconnected';
+      } catch (error) {
+        additionalStatus[path] = testError(error);
+      }
+      if (!_closed) notifyListeners();
+    }
+  }
+
   void start() {
     if (_closed || _listener != null) return;
     try {
@@ -47,9 +129,12 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
         _catchup = Timer.periodic(const Duration(minutes: 5), (_) {
           if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
             unawaited(refresh());
+            _startAdditional();
+            _queueAdditional(additionalPaths);
           }
         });
       }
+      _startAdditional();
       _serverSeen = false;
       listenerStatus = 'Connecting';
       _listener = FirebaseFirestore.instance.collection('syncChanges')
@@ -286,6 +371,8 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_closed && state == AppLifecycleState.resumed) {
+      _startAdditional();
+      _queueAdditional(additionalPaths);
       if (_listener == null) {
         start();
       } else {
@@ -307,6 +394,10 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
   Future<void> _shutdown() async {
     try {
       await _listener?.cancel();
+      for (final listener in _additionalListeners.values) {
+        await listener.cancel();
+      }
+      await _additionalWork;
       await _work;
       await _sync?.stop();
     } catch (error) {
