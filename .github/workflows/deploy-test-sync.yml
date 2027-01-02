@@ -1,0 +1,23 @@
+name: Deploy Test Sync Backend
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/phase-5a-local-database'
+    runs-on: ubuntu-latest
+    environment: inventorypro-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test functions/journal.test.js
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.TEST_WIF_PROVIDER }}
+          service_account: ${{ vars.TEST_DEPLOY_SERVICE_ACCOUNT }}
+      - run: npm install --prefix functions
+      - run: npx --yes firebase-tools deploy --project inventorypro-test --only firestore:indexes,functions:trackTransactions --non-interactive
