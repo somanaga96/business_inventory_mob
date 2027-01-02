@@ -9,7 +9,9 @@ import 'incremental_sync.dart';
 /// Experimental adapter. Only enable after trusted journal coverage has been
 /// independently verified. Never use an empty journal as proof of coverage.
 final class FirestoreSyncSource implements IncrementalSyncSource {
-  FirestoreSyncSource({required this.verifyJournalCoverage});
+  FirestoreSyncSource({required this.verifyJournalCoverage, this.onRead});
+
+  final void Function(int count)? onRead;
 
   final Future<void> Function() verifyJournalCoverage;
   static const _limit = 100;
@@ -37,7 +39,8 @@ final class FirestoreSyncSource implements IncrementalSyncSource {
       return ['list', value.map(encodeValue).toList()];
     }
     if (value is Map<String, dynamic>) {
-      return ['map', value.map((key, item) => MapEntry(key, encodeValue(item)))];
+      final keys = value.keys.toList()..sort();
+      return ['map', {for (final key in keys) key: encodeValue(value[key])}];
     }
     throw FormatException('Unsupported Firestore value: ${value.runtimeType}');
   }
@@ -62,7 +65,8 @@ final class FirestoreSyncSource implements IncrementalSyncSource {
       Query<Map<String, dynamic>> query = docs.orderBy(FieldPath.documentId);
       final after = state['after'] as String;
       if (after.isNotEmpty) query = query.startAfter([after]);
-      final result = await query.limit(_limit).get(_server);
+      final result = await query.limit(_limit).get(_server).timeout(const Duration(seconds: 30));
+      onRead?.call(result.docs.isEmpty ? 1 : result.docs.length);
       verifyTestAccount();
       final more = result.docs.length == _limit;
       return SyncPage(
@@ -82,13 +86,15 @@ final class FirestoreSyncSource implements IncrementalSyncSource {
         .orderBy('committedAt')
         .orderBy(FieldPath.documentId);
     if (id.isNotEmpty) query = query.startAfter([stamp, id]);
-    final result = await query.limit(_limit).get(_server);
+    final result = await query.limit(_limit).get(_server).timeout(const Duration(seconds: 30));
+      onRead?.call(result.docs.isEmpty ? 1 : result.docs.length);
     final events = result.docs.map(FirestoreChangeEvent.fromDocument).toList();
     final upserts = <String, String>{};
     final deletions = <String>{};
     for (final documentId in events.map((event) => event.documentId).toSet()) {
       verifyTestAccount();
-      final current = await docs.doc(documentId).get(_server);
+      final current = await docs.doc(documentId).get(_server).timeout(const Duration(seconds: 30));
+      onRead?.call(1);
       final data = current.data();
       if (data == null) {
         deletions.add(documentId);
