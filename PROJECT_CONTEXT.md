@@ -379,3 +379,6 @@ Test branch Firebase CLI configuration and journal composite index added; remove
 
 ## Phase 5C shadow integration
 Admin-only test drawer SQLite Shadow Sync opens an account-scoped persistent cache. Operator explicitly confirms journal deployment and manually synchronizes transactions; optional full server comparison checks IDs and canonical payloads. No financial screen migration or automatic background sync. Read estimates shown separately for sync and comparison; failed requests and index reads not counted. Operator confirmation is not trusted journal coverage; late events, retention, rules, runtime role enforcement and financial validation remain gates. No production deployment.
+
+## Automatic shadow sync (test only)
+Admin session owns one latest-journal-event listener, automatic startup catch-up, coalesced refresh, 15-second error retry, persistent SQLite checkpoint and disposal on session exit. Shadow screen displays session read estimates and optional full comparison. Existing financial screens remain unchanged. No trusted coverage guarantee, offline/background delivery guarantee or production role authorization yet. APK workflow manual only; push analyzer strict. Final manual comparison and edit payload confirmation pending.
