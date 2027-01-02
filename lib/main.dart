@@ -1,4 +1,5 @@
 import 'core/services/test_auth_gate.dart';
+import 'core/services/test_shadow_sync_page.dart';
 import 'core/services/test_data_generator.dart';
 import 'core/services/test_firebase_connection.dart';
 import 'features/reports/presentation/cash_settlement_page.dart';
@@ -890,6 +891,11 @@ class _InventoryHomeState extends State<InventoryHome> {
                     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CashSettlementPage(admin: true)));
                   },
                 ),
+                if (widget.user.role == UserRole.admin)
+                  ListTile(leading: const Icon(Icons.sync), title: const Text('SQLite Shadow Sync'), onTap: () {
+                    Navigator.pop(context);
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TestShadowSyncPage(account: widget.user.username)));
+                  }),
                 ListTile(leading: const Icon(Icons.science_outlined), title: const Text('Test Data Generator'), onTap: () {
                   Navigator.pop(context);
                   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TestDataGeneratorPage()));
