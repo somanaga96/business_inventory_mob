@@ -239,6 +239,32 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
     return counts;
   }
 
+  /// Explicit operator test only. Never enables these collections as UI sources.
+  Future<String> compareAdditionalCollection(String path) async {
+    verifyTestAccount();
+    if (!FirestoreSyncSource.supportedCollections.contains(path) || path == collection) {
+      throw ArgumentError('Unsupported additional collection');
+    }
+    await refresh();
+    if (_closed || _sync == null || _database == null) {
+      throw StateError('Local session unavailable');
+    }
+    await _sync!.synchronize(path);
+    verifyTestAccount();
+    if (_closed) throw StateError('Shadow session ended');
+    final cached = _database!.readCollection(path);
+    final serverSnapshot = await FirebaseFirestore.instance.collection(path)
+        .get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 60));
+    verifyTestAccount();
+    if (_closed) throw StateError('Shadow session ended');
+    final server = {for (final doc in serverSnapshot.docs)
+      doc.id: FirestoreSyncSource.encodeDocument(doc.data())};
+    final missing = server.keys.where((id) => !cached.containsKey(id)).length;
+    final extra = cached.keys.where((id) => !server.containsKey(id)).length;
+    final different = server.keys.where((id) => cached.containsKey(id) && cached[id] != server[id]).length;
+    return '$path: Local ${cached.length}, Server ${server.length}, Missing $missing, Extra $extra, Different $different';
+  }
+
   Future<String> compare() async {
     await refresh();
     verifyTestAccount();
