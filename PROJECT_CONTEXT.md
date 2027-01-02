@@ -400,3 +400,6 @@ Admin cumulative monthly transaction ranges now use the existing reactive SQLite
 
 ## Expanded migration — BI and Cash Flow (test)
 Admin BI and Cash Flow transaction history use local read models; existing aggregation and cash ledger logic retained. Cashbook settings and manual entries remain Firestore-backed. Debt payment screens, inventory and access management retain server queries pending collection coverage and mutation safety. Manual shadow comparison retained; no APK trigger. Analyzer and financial parity pending.
+
+## Multi-collection shadow foundation
+Test backend adds trackInventory, trackCashBook and trackCashBookEntries alongside trackTransactions. Explicit allowlist includes inventory, cashBook and cashBook/main/entries; each uses independent durable cursor. Admin shadow page offers manual sync and payload comparison for each additional path. Deploy test backend manually before use; do not bootstrap before journal coverage is verified. No automatic listeners or UI source switch for additional collections yet. Existing transaction listener unchanged. Coverage certification, security rules, concurrent-write tests, strict analyzer and financial parity remain pending. No production deployment or APK trigger.
