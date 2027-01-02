@@ -394,3 +394,6 @@ Admin test Order History and Purchase History use reactive SQLite date ranges th
 
 ## Admin Home SQLite migration (test only)
 Order summary uses local transactionDate range; cash balance banner uses local full history matching createdAt field presence, preserving historical credit and supplier repayment events. Shared cash ledger formula unchanged; Cash Flow page retains Firestore input via adapter. Cashbook settings/manual entries and inventory remain Firestore-backed. Overview diagnostics record sqlite:dashboard:day/all, sqliteCache, zero estimated reads and document count. Existing manual full payload shadow comparison remains available; no automatic full server reads. Financial output parity and strict analyzer results require verification; local journal coverage remains experimental. No APK trigger or production changes.
+
+## Phase 5D.2B — Sales Cumulative (test)
+Admin cumulative monthly transaction ranges now use the existing reactive SQLite service; other callers retain Firestore. Existing aggregation, historical costs, expenses, losses, tray quantities, export and filters unchanged. Diagnostics: sqlite:cumulative:range / sqliteCache, zero estimated query reads. Manual payload shadow comparison retained; financial output parity and analyzer pending. BI not migrated. No APK trigger or production changes.
