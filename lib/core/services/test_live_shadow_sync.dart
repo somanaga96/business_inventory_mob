@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../storage/firestore_sync_source.dart';
 import '../storage/incremental_sync.dart';
+import '../storage/history_record.dart';
 import '../storage/local_business_database.dart';
 import 'test_auth_gate.dart';
 import 'test_firebase_connection.dart';
@@ -154,6 +155,39 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
       if (!_closed) notifyListeners();
     }
   }
+
+  Stream<List<HistoryRecord>> historyRecords(DateTime from, DateTime to,
+      {bool descending = false}) => Stream<List<HistoryRecord>>.multi((target) {
+    DateTime? emitted;
+    void publish() {
+      if (_closed) {
+        target.closeSync();
+        return;
+      }
+      if (busy) return;
+      if (lastSuccess == null || !status.startsWith('Synchronized') ||
+          listenerStatus != 'Connected') {
+        target.addErrorSync(StateError('Local history not ready or live listener disconnected'));
+        emitted = null;
+        return;
+      }
+      if (emitted == lastSuccess) return;
+      try {
+        verifyTestAccount();
+        final records = _database!.readCollection(collection).entries.map(
+          (entry) => HistoryRecord(entry.key, FirestoreSyncSource.decodeDocument(
+            entry.value, reference: FirebaseFirestore.instance.doc)),
+        );
+        target.addSync(historyRange(records, from, to, descending: descending));
+        emitted = lastSuccess;
+      } catch (error, stack) {
+        target.addErrorSync(error, stack);
+      }
+    }
+    addListener(publish);
+    target.onCancel = () => removeListener(publish);
+    publish();
+  });
 
   /// Local-only preview for migration validation, never a financial authority.
   Map<String, int> previewTransactionTypes() {
