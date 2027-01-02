@@ -144,6 +144,22 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
     }
   }
 
+  /// Local-only preview for migration validation, never a financial authority.
+  Map<String, int> previewTransactionTypes() {
+    verifyTestAccount();
+    if (_closed || _database == null) {
+      throw StateError('Local cache unavailable');
+    }
+    final counts = <String, int>{};
+    for (final payload in _database!.readCollection(collection).values) {
+      final data = FirestoreSyncSource.decodeDocument(payload,
+        reference: FirebaseFirestore.instance.doc);
+      final type = data['type']?.toString() ?? 'Unknown';
+      counts.update(type, (previousCount) => previousCount + 1, ifAbsent: () => 1);
+    }
+    return counts;
+  }
+
   Future<String> compare() async {
     await refresh();
     verifyTestAccount();
