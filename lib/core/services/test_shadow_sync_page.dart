@@ -27,6 +27,18 @@ class _TestShadowSyncPageState extends State<TestShadowSyncPage> {
     }
   }
 
+  Future<void> compareAdditional(String path) async {
+    setState(() => comparing = true);
+    try {
+      final result = await widget.service.compareAdditionalCollection(path);
+      if (mounted) setState(() => report = result);
+    } catch (error) {
+      if (mounted) setState(() => report = testError(error));
+    } finally {
+      if (mounted) setState(() => comparing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.service,
@@ -60,6 +72,10 @@ class _TestShadowSyncPageState extends State<TestShadowSyncPage> {
             },
             child: const Text('Preview local transactions'),
           ),
+          const Text('Additional collection tests: deploy the test journal backend first. Full comparison uses server reads.'),
+          for (final path in ['inventory', 'cashBook', 'cashBook/main/entries'])
+            OutlinedButton(onPressed: service.busy || comparing ? null : () => compareAdditional(path),
+              child: Text('Sync and compare $path')),
           SelectableText(report),
         ]),
       );
