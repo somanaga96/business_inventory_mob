@@ -38,6 +38,8 @@ class _TestShadowSyncPageState extends State<TestShadowSyncPage> {
           const Text('Experimental shadow cache. Existing reports remain unchanged.'),
           if (service.busy) const LinearProgressIndicator(),
           Text('Status: ${service.status}'),
+          Text('Live listener: ${service.listenerStatus}'),
+          Text('Server listener snapshots: ${service.serverSnapshots}'),
           Text('Local transactions: ${service.records}'),
           Text('Last successful sync: ${service.lastSuccess ?? "Not yet"}'),
           Text('Session estimated sync reads: ${service.reads}'),
