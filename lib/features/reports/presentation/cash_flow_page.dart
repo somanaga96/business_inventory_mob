@@ -7,7 +7,8 @@ import 'package:excel_plus/excel_plus.dart' as xlsx;
 import 'package:pdf/widgets.dart' as pw;
 
 class CashFlowPage extends StatefulWidget {
-  const CashFlowPage({super.key, required this.controller});
+  const CashFlowPage({super.key, required this.controller, this.localHistory});
+  final TestLiveShadowSync? localHistory;
   final InventoryController controller;
   @override
   State<CashFlowPage> createState() => _CashFlowPageState();
@@ -66,7 +67,11 @@ class _CashFlowPageState extends State<CashFlowPage> {
   final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
   late final settings = widget.controller.financialDocument(book);
   late final manual = widget.controller.financialCollection(book.collection('entries'));
-  late final transactions = widget.controller.transactions;
+  late final transactions = widget.localHistory?.reportRecords(widget.controller.diagnostics, 'Cash Flow')
+      .map((docs) => (docs: docs, cached: false)) ??
+      widget.controller.transactions.map((snapshot) => (
+        docs: snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList(),
+        cached: snapshot.metadata.isFromCache));
   String tab = 'Overview';
 
   void selectTab(String name) {
@@ -270,7 +275,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
       await SharePlus.instance.share(ShareParams(files:[XFile.fromData(Uint8List.fromList(bytes),mimeType:format=='PDF'?'application/pdf':format=='Excel'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv')],fileNameOverrides:['cash_flow.$ext']));
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Export failed')));}
   }
-  List<Widget> financialReport(List<QueryDocumentSnapshot<Map<String,dynamic>>> docs, List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs, DateTime from, DateTime until, {required DateTime trackingStart, required int opening, required List<_Movement> ledgerEntries, required bool balanceReliable}) {
+  List<Widget> financialReport(List<HistoryRecord> docs, List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs, DateTime from, DateTime until, {required DateTime trackingStart, required int opening, required List<_Movement> ledgerEntries, required bool balanceReliable}) {
     const labels = ['Purchase value', 'Sales value', 'Business expenses', 'Stock loss', 'Own withdrawals', 'Initial supplier payments', 'Supplier repayments', 'Initial sales receipts', 'Credit collections', 'Cash additions'];
     final groups = <DateTime, List<int>>{};
     final expenses = <_Movement>[];
@@ -467,11 +472,11 @@ class _CashFlowPageState extends State<CashFlowPage> {
     final start=time(config.data!.data()!['start']);
     if(start==null)return const Center(child:Text('Waiting for opening balance confirmation'));
     final opening=(config.data!.data()!['opening'] as num).toInt();
-    return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:transactions,builder:(context,tx)=>StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:manual,builder:(context,records){
+    return StreamBuilder<({List<HistoryRecord> docs, bool cached})>(stream:transactions,builder:(context,tx)=>StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:manual,builder:(context,records){
       if(tx.hasError||records.hasError)return const Center(child:Text('Unable to load cash movements'));
       if(!tx.hasData||!records.hasData)return const Center(child:CircularProgressIndicator());
       final now=DateTime.now();
-      final ledger = calculateCashBalance(start: start, now: now, opening: opening, transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
+      final ledger = _calculateCashBalance(start: start, now: now, opening: opening, transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
       final entries = ledger.entries, checks = ledger.checks;
       final incomplete = ledger.incomplete, balance = ledger.balance;
       final trackingDay=day(start);
@@ -505,7 +510,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           DriverLedgerPage(controller: widget.controller, admin: true, overall: balance),
         ],
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
-        if(tx.data!.metadata.isFromCache||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
+        if(tx.data!.cached||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
         Row(children: [
           IconButton(
             tooltip: 'Previous day',
@@ -608,7 +613,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           Card(child: Column(children: [metric('Total withdrawals', selected.where((e) => e.kind == 'Withdraw cash').fold<int>(0, (total, e) => total - e.amount)), metric('Driver cash withdrawals', records.data!.docs.where((doc) => doc.data()['driverSource'] == true && selected.any((e) => e.kind == 'Withdraw cash' && e.sourceId == doc.id)).fold<int>(0, (total, doc) => total + ((doc.data()['amount'] as num?)?.round() ?? 0)))])),
           for(final e in selected.reversed.where((e) => e.kind == 'Withdraw cash')) movementTile(e),
         ],
-        if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until, trackingStart: start, opening: opening, ledgerEntries: entries, balanceReliable: !incomplete && !tx.data!.metadata.isFromCache && !records.data!.metadata.isFromCache && !config.data!.metadata.isFromCache),
+        if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until, trackingStart: start, opening: opening, ledgerEntries: entries, balanceReliable: !incomplete && !tx.data!.cached && !records.data!.metadata.isFromCache && !config.data!.metadata.isFromCache),
         if(!unavailable && tab=='Overview')...[
           Card(child: Padding(
             padding: const EdgeInsets.all(12),
