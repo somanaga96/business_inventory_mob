@@ -1,3 +1,5 @@
+import '../../../core/storage/history_record.dart';
+import '../../../core/services/test_live_shadow_sync.dart';
 import 'driver_ledger_page.dart';
 import '../../../app_exports.dart';
 import 'dart:math' as math;
@@ -14,7 +16,11 @@ typedef _Movement = ({DateTime at, String kind, String label, int amount, String
 int _cashCents(dynamic v) => v is num && v.isFinite ? (v * 100).round() : 0;
 DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
 
-({List<_Movement> entries, List<Map<String,dynamic>> checks, bool incomplete, int balance}) calculateCashBalance({required DateTime start, required DateTime now, required int opening, required List<QueryDocumentSnapshot<Map<String,dynamic>>> transactionDocs, required List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs}) {
+({List<_Movement> entries, List<Map<String,dynamic>> checks, bool incomplete, int balance}) calculateCashBalance({required DateTime start, required DateTime now, required int opening, required List<QueryDocumentSnapshot<Map<String,dynamic>>> transactionDocs, required List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs}) => _calculateCashBalance(start: start, now: now, opening: opening,
+  transactionDocs: transactionDocs.map((doc) => HistoryRecord(doc.id, doc.data())),
+  manualDocs: manualDocs);
+
+({List<_Movement> entries, List<Map<String,dynamic>> checks, bool incomplete, int balance}) _calculateCashBalance({required DateTime start, required DateTime now, required int opening, required Iterable<HistoryRecord> transactionDocs, required List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs}) {
       final entries=<_Movement>[];
       final checks=<Map<String,dynamic>>[];
       var incomplete=false;
@@ -714,7 +720,8 @@ class _CashPainter extends CustomPainter{
 }
 
 class CashBalanceBanner extends StatefulWidget {
-  const CashBalanceBanner({super.key, required this.controller, required this.onTap});
+  const CashBalanceBanner({super.key, required this.controller, required this.onTap, this.localHistory});
+  final TestLiveShadowSync? localHistory;
   final InventoryController controller;
   final VoidCallback onTap;
   @override
@@ -724,7 +731,11 @@ class _CashBalanceBannerState extends State<CashBalanceBanner> {
   final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
   late final settings = widget.controller.financialDocument(book);
   late final manual = widget.controller.financialCollection(book.collection('entries'));
-  late final transactions = widget.controller.transactions;
+  late final transactions = widget.localHistory?.dashboardRecords(widget.controller.diagnostics)
+      .map((docs) => (docs: docs, cached: false)) ??
+      widget.controller.transactions.map((snapshot) => (
+        docs: snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList(),
+        cached: snapshot.metadata.isFromCache));
   Widget card(String value, String note, {bool negative = false}) {
     final color = negative ? Colors.red : const Color(0xFF22B573);
     return Card(
@@ -749,12 +760,12 @@ class _CashBalanceBannerState extends State<CashBalanceBanner> {
     final start = _cashTime(data['start']);
     final opening = data['opening'];
     if (start == null || opening is! num) return card('Pending', 'Opening balance');
-    return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream: transactions, builder: (context, tx) => StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream: manual, builder: (context, records) {
+    return StreamBuilder<({List<HistoryRecord> docs, bool cached})>(stream: transactions, builder: (context, tx) => StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream: manual, builder: (context, records) {
       if (tx.hasError || records.hasError) return card('Unavailable', 'Tap to view cash flow');
       if (!tx.hasData || !records.hasData) return card('Loading', 'Cash flow');
-      final ledger = calculateCashBalance(start: start, now: DateTime.now(), opening: opening.toInt(), transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
-      final cached = config.data!.metadata.isFromCache || tx.data!.metadata.isFromCache || records.data!.metadata.isFromCache;
-      return card('Rs ${(ledger.balance / 100).toStringAsFixed(2)}', cached ? 'Offline estimate' : ledger.incomplete ? 'Verify balance' : 'Estimated balance', negative: ledger.balance < 0);
+      final ledger = _calculateCashBalance(start: start, now: DateTime.now(), opening: opening.toInt(), transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
+      final cached = config.data!.metadata.isFromCache || tx.data!.cached || records.data!.metadata.isFromCache;
+      return card('Rs ${(ledger.balance / 100).toStringAsFixed(2)}', cached ? 'Offline estimate' : ledger.incomplete ? 'Verify balance' : widget.localHistory != null ? 'SQLite estimate (test)' : 'Estimated balance', negative: ledger.balance < 0);
     }));
   });
 }
