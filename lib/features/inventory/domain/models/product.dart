@@ -97,12 +97,13 @@ class Product {
         : name,
   };
 
-  factory Product.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? {};
+  factory Product.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) => Product.fromData(doc.id, doc.data() ?? {});
+
+  factory Product.fromData(String id, Map<String, dynamic> data) {
     num number(dynamic value) =>
         value is num ? value : num.tryParse('$value') ?? 0;
     return Product(
-      id: doc.id,
+      id: id,
       productNumber: number(data['productNumber']).toInt() == 0
           ? null
           : number(data['productNumber']).toInt(),
