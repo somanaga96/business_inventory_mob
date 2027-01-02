@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../storage/firestore_sync_source.dart';
 import '../storage/incremental_sync.dart';
@@ -11,7 +11,7 @@ import 'test_firebase_connection.dart';
 
 /// Test-only shadow service. A latest-event listener is a wake-up signal,
 /// not the source of truth; the durable cursor drains all journal pages.
-final class TestLiveShadowSync extends ChangeNotifier {
+final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserver {
   TestLiveShadowSync(this.account);
   final String account;
   static const collection = 'transactions';
@@ -21,6 +21,10 @@ final class TestLiveShadowSync extends ChangeNotifier {
   Timer? _retry;
   Future<void>? _work;
   bool _closed = false;
+  bool _observing = false;
+  bool _serverSeen = false;
+  String? _latestEvent;
+  Timer? _catchup;
   bool _pending = false;
   bool busy = false;
   int reads = 0;
@@ -33,14 +37,34 @@ final class TestLiveShadowSync extends ChangeNotifier {
     if (_closed || _listener != null) return;
     try {
       verifyTestAccount();
+      if (!_observing) {
+        WidgetsBinding.instance.addObserver(this);
+        _observing = true;
+        _catchup = Timer.periodic(const Duration(minutes: 5), (_) {
+          if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+            unawaited(refresh());
+          }
+        });
+      }
+      _serverSeen = false;
       _listener = FirebaseFirestore.instance.collection('syncChanges')
           .where('collection', isEqualTo: collection)
           .orderBy('committedAt', descending: true)
           .orderBy(FieldPath.documentId, descending: true)
           .limit(1).snapshots(includeMetadataChanges: true).listen((snapshot) {
-        if (_closed || snapshot.metadata.isFromCache) return;
+        if (_closed) return;
+        if (snapshot.metadata.isFromCache) {
+          _serverSeen = false;
+          status = 'Waiting for server / cached data';
+          notifyListeners();
+          return;
+        }
+        final latest = snapshot.docs.isEmpty ? null : snapshot.docs.first.id;
+        final shouldRefresh = !_serverSeen || latest != _latestEvent;
+        _serverSeen = true;
+        _latestEvent = latest;
         listenerReads += snapshot.docChanges.length;
-        unawaited(refresh());
+        if (shouldRefresh) unawaited(refresh());
       }, onError: (Object error) {
         if (_closed) return;
         status = testError(error);
@@ -48,6 +72,7 @@ final class TestLiveShadowSync extends ChangeNotifier {
         final previous = _listener;
         _listener = null;
         unawaited(previous?.cancel());
+        _serverSeen = false;
         _scheduleRetry();
       });
       unawaited(refresh());
@@ -105,6 +130,7 @@ final class TestLiveShadowSync extends ChangeNotifier {
         if (_closed) return;
         verifyTestAccount();
         records = local.readCollection(collection).length;
+        _retry?.cancel();
         lastSuccess = DateTime.now();
         status = 'Synchronized (experimental)';
       }
@@ -137,9 +163,22 @@ final class TestLiveShadowSync extends ChangeNotifier {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_closed && state == AppLifecycleState.resumed) {
+      if (_listener == null) {
+        start();
+      } else {
+        unawaited(refresh());
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _closed = true;
     _retry?.cancel();
+    _catchup?.cancel();
+    if (_observing) WidgetsBinding.instance.removeObserver(this);
     unawaited(_shutdown());
     super.dispose();
   }
@@ -147,8 +186,10 @@ final class TestLiveShadowSync extends ChangeNotifier {
   Future<void> _shutdown() async {
     try {
       await _listener?.cancel();
-      await _sync?.stop();
       await _work;
+      await _sync?.stop();
+    } catch (error) {
+      debugPrint('Shadow shutdown: ${testError(error)}');
     } finally {
       _database?.close();
     }
