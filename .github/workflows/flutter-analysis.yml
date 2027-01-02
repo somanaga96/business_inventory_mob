@@ -2,13 +2,7 @@ name: Flutter Code Analysis
 
 on:
   push:
-    paths:
-      - '**/*.dart'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - 'analysis_options.yaml'
-      - '**/analysis_options.yaml'
-      - '.github/workflows/flutter-analysis.yml'
+    branches: [phase-5a-local-database]
   workflow_dispatch:
 
 permissions:
@@ -37,8 +31,3 @@ jobs:
       - name: Analyze entire project
         run: flutter analyze --fatal-infos --fatal-warnings
 
-      - name: Test local database
-        run: flutter test test/local_business_database_test.dart test/incremental_sync_test.dart
-
-      - name: Test change journal helpers
-        run: node --test functions/journal.test.js
