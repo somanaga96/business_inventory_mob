@@ -46,7 +46,7 @@ class _TestShadowSyncPageState extends State<TestShadowSyncPage> {
           if (!mounted || !confirmed) throw StateError('Shadow session ended');
           // Operator confirmation is experimental, not proof of full coverage.
         },
-        onRead: (count) => reads += count,
+        onRead: (documentReadCount) => reads += documentReadCount,
       );
       final sync = IncrementalSync(local, source);
       final before = local.cursor(collection);
