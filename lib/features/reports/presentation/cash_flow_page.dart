@@ -19,9 +19,9 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
 
 ({List<_Movement> entries, List<Map<String,dynamic>> checks, bool incomplete, int balance}) calculateCashBalance({required DateTime start, required DateTime now, required int opening, required List<QueryDocumentSnapshot<Map<String,dynamic>>> transactionDocs, required List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs}) => _calculateCashBalance(start: start, now: now, opening: opening,
   transactionDocs: transactionDocs.map((doc) => HistoryRecord(doc.id, doc.data())),
-  manualDocs: manualDocs);
+  manualDocs: manualDocs.map((doc) => HistoryRecord(doc.id, doc.data())));
 
-({List<_Movement> entries, List<Map<String,dynamic>> checks, bool incomplete, int balance}) _calculateCashBalance({required DateTime start, required DateTime now, required int opening, required Iterable<HistoryRecord> transactionDocs, required List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs}) {
+({List<_Movement> entries, List<Map<String,dynamic>> checks, bool incomplete, int balance}) _calculateCashBalance({required DateTime start, required DateTime now, required int opening, required Iterable<HistoryRecord> transactionDocs, required Iterable<HistoryRecord> manualDocs}) {
       final entries=<_Movement>[];
       final checks=<Map<String,dynamic>>[];
       var incomplete=false;
@@ -65,8 +65,14 @@ DateTime? _cashTime(dynamic v) => v is Timestamp ? v.toDate() : null;
 
 class _CashFlowPageState extends State<CashFlowPage> {
   final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
-  late final settings = widget.controller.financialDocument(book);
-  late final manual = widget.controller.financialCollection(book.collection('entries'));
+  late final settings = widget.localHistory?.additionalRecords('cashBook', widget.controller.diagnostics, 'Cashbook')
+      .map((docs) => (data: docs.where((doc) => doc.id == 'main').firstOrNull?.data(), cached: false)) ??
+      widget.controller.financialDocument(book).map((doc) => (data: doc.data(), cached: doc.metadata.isFromCache));
+  late final manual = widget.localHistory?.additionalRecords('cashBook/main/entries', widget.controller.diagnostics, 'Cashbook')
+      .map((docs) => (docs: docs, cached: false)) ??
+      widget.controller.financialCollection(book.collection('entries')).map((snapshot) => (
+        docs: snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList(),
+        cached: snapshot.metadata.isFromCache));
   late final transactions = widget.localHistory?.reportRecords(widget.controller.diagnostics, 'Cash Flow')
       .map((docs) => (docs: docs, cached: false)) ??
       widget.controller.transactions.map((snapshot) => (
@@ -275,7 +281,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
       await SharePlus.instance.share(ShareParams(files:[XFile.fromData(Uint8List.fromList(bytes),mimeType:format=='PDF'?'application/pdf':format=='Excel'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv')],fileNameOverrides:['cash_flow.$ext']));
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Export failed')));}
   }
-  List<Widget> financialReport(List<HistoryRecord> docs, List<QueryDocumentSnapshot<Map<String,dynamic>>> manualDocs, DateTime from, DateTime until, {required DateTime trackingStart, required int opening, required List<_Movement> ledgerEntries, required bool balanceReliable}) {
+  List<Widget> financialReport(List<HistoryRecord> docs, List<HistoryRecord> manualDocs, DateTime from, DateTime until, {required DateTime trackingStart, required int opening, required List<_Movement> ledgerEntries, required bool balanceReliable}) {
     const labels = ['Purchase value', 'Sales value', 'Business expenses', 'Stock loss', 'Own withdrawals', 'Initial supplier payments', 'Supplier repayments', 'Initial sales receipts', 'Credit collections', 'Cash additions'];
     final groups = <DateTime, List<int>>{};
     final expenses = <_Movement>[];
@@ -463,16 +469,16 @@ class _CashFlowPageState extends State<CashFlowPage> {
 
   Widget metric(String label,int value)=>ListTile(dense:true,title:Text(label),trailing:Text(money(value),style:const TextStyle(fontWeight:FontWeight.bold)));
   @override
-  Widget build(BuildContext context)=>StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:settings,builder:(context,config){
+  Widget build(BuildContext context)=>StreamBuilder<({Map<String, dynamic>? data, bool cached})>(stream:settings,builder:(context,config){
     if(config.hasError)return Center(child:Text('Unable to load cash book: ${config.error is FirebaseException ? (config.error as FirebaseException).code : config.error}'));
     if(!config.hasData)return const Center(child:CircularProgressIndicator());
-    if(!config.data!.exists){
-      return ResponsivePage(children:[const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),const Text('Set your current physical cash once.'),if(config.data!.metadata.isFromCache) const Text('Checking server. Saving requires an internet connection and will not overwrite an existing opening balance.'),FilledButton(onPressed:busy?null:()=>input('Opening'),child:const Text('Set opening balance'))]);
+    if(config.data!.data == null){
+      return ResponsivePage(children:[const Text('Cash Flow',style:TextStyle(fontSize:29,fontWeight:FontWeight.bold)),const Text('Set your current physical cash once.'),if(config.data!.cached) const Text('Checking server. Saving requires an internet connection and will not overwrite an existing opening balance.'),FilledButton(onPressed:busy?null:()=>input('Opening'),child:const Text('Set opening balance'))]);
     }
-    final start=time(config.data!.data()!['start']);
+    final start=time(config.data!.data!['start']);
     if(start==null)return const Center(child:Text('Waiting for opening balance confirmation'));
-    final opening=(config.data!.data()!['opening'] as num).toInt();
-    return StreamBuilder<({List<HistoryRecord> docs, bool cached})>(stream:transactions,builder:(context,tx)=>StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:manual,builder:(context,records){
+    final opening=(config.data!.data!['opening'] as num).toInt();
+    return StreamBuilder<({List<HistoryRecord> docs, bool cached})>(stream:transactions,builder:(context,tx)=>StreamBuilder<({List<HistoryRecord> docs, bool cached})>(stream:manual,builder:(context,records){
       if(tx.hasError||records.hasError)return const Center(child:Text('Unable to load cash movements'));
       if(!tx.hasData||!records.hasData)return const Center(child:CircularProgressIndicator());
       final now=DateTime.now();
@@ -510,7 +516,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           DriverLedgerPage(controller: widget.controller, admin: true, overall: balance),
         ],
         if(incomplete)const Text('Some legacy payment details are missing. Verify and adjust cash.'),
-        if(tx.data!.cached||records.data!.metadata.isFromCache)const Text('Offline data: balance may be incomplete.'),
+        if(tx.data!.cached||records.data!.cached)const Text('Offline data: balance may be incomplete.'),
         Row(children: [
           IconButton(
             tooltip: 'Previous day',
@@ -613,7 +619,7 @@ class _CashFlowPageState extends State<CashFlowPage> {
           Card(child: Column(children: [metric('Total withdrawals', selected.where((e) => e.kind == 'Withdraw cash').fold<int>(0, (total, e) => total - e.amount)), metric('Driver cash withdrawals', records.data!.docs.where((doc) => doc.data()['driverSource'] == true && selected.any((e) => e.kind == 'Withdraw cash' && e.sourceId == doc.id)).fold<int>(0, (total, doc) => total + ((doc.data()['amount'] as num?)?.round() ?? 0)))])),
           for(final e in selected.reversed.where((e) => e.kind == 'Withdraw cash')) movementTile(e),
         ],
-        if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until, trackingStart: start, opening: opening, ledgerEntries: entries, balanceReliable: !incomplete && !tx.data!.cached && !records.data!.metadata.isFromCache && !config.data!.metadata.isFromCache),
+        if(reporting) ...financialReport(tx.data!.docs, records.data!.docs, requestedFrom, until, trackingStart: start, opening: opening, ledgerEntries: entries, balanceReliable: !incomplete && !tx.data!.cached && !records.data!.cached && !config.data!.cached),
         if(!unavailable && tab=='Overview')...[
           Card(child: Padding(
             padding: const EdgeInsets.all(12),
@@ -734,8 +740,14 @@ class CashBalanceBanner extends StatefulWidget {
 }
 class _CashBalanceBannerState extends State<CashBalanceBanner> {
   final book = FirebaseFirestore.instance.collection('cashBook').doc('main');
-  late final settings = widget.controller.financialDocument(book);
-  late final manual = widget.controller.financialCollection(book.collection('entries'));
+  late final settings = widget.localHistory?.additionalRecords('cashBook', widget.controller.diagnostics, 'Cashbook')
+      .map((docs) => (data: docs.where((doc) => doc.id == 'main').firstOrNull?.data(), cached: false)) ??
+      widget.controller.financialDocument(book).map((doc) => (data: doc.data(), cached: doc.metadata.isFromCache));
+  late final manual = widget.localHistory?.additionalRecords('cashBook/main/entries', widget.controller.diagnostics, 'Cashbook')
+      .map((docs) => (docs: docs, cached: false)) ??
+      widget.controller.financialCollection(book.collection('entries')).map((snapshot) => (
+        docs: snapshot.docs.map((doc) => HistoryRecord(doc.id, doc.data())).toList(),
+        cached: snapshot.metadata.isFromCache));
   late final transactions = widget.localHistory?.dashboardRecords(widget.controller.diagnostics)
       .map((docs) => (docs: docs, cached: false)) ??
       widget.controller.transactions.map((snapshot) => (
@@ -757,19 +769,19 @@ class _CashBalanceBannerState extends State<CashBalanceBanner> {
     );
   }
   @override
-  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream: settings, builder: (context, config) {
+  Widget build(BuildContext context) => StreamBuilder<({Map<String, dynamic>? data, bool cached})>(stream: settings, builder: (context, config) {
     if (config.hasError) return card('Unavailable', 'Tap to view cash flow');
     if (!config.hasData) return card('Loading', 'Cash flow');
-    if (!config.data!.exists) return card('Set up', config.data!.metadata.isFromCache ? 'Checking server' : 'Set opening balance');
-    final data = config.data!.data()!;
+    if (config.data!.data == null) return card('Set up', config.data!.cached ? 'Checking server' : 'Set opening balance');
+    final data = config.data!.data!;
     final start = _cashTime(data['start']);
     final opening = data['opening'];
     if (start == null || opening is! num) return card('Pending', 'Opening balance');
-    return StreamBuilder<({List<HistoryRecord> docs, bool cached})>(stream: transactions, builder: (context, tx) => StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream: manual, builder: (context, records) {
+    return StreamBuilder<({List<HistoryRecord> docs, bool cached})>(stream: transactions, builder: (context, tx) => StreamBuilder<({List<HistoryRecord> docs, bool cached})>(stream: manual, builder: (context, records) {
       if (tx.hasError || records.hasError) return card('Unavailable', 'Tap to view cash flow');
       if (!tx.hasData || !records.hasData) return card('Loading', 'Cash flow');
       final ledger = _calculateCashBalance(start: start, now: DateTime.now(), opening: opening.toInt(), transactionDocs: tx.data!.docs, manualDocs: records.data!.docs);
-      final cached = config.data!.metadata.isFromCache || tx.data!.cached || records.data!.metadata.isFromCache;
+      final cached = config.data!.cached || tx.data!.cached || records.data!.cached;
       return card('Rs ${(ledger.balance / 100).toStringAsFixed(2)}', cached ? 'Offline estimate' : ledger.incomplete ? 'Verify balance' : widget.localHistory != null ? 'SQLite estimate (test)' : 'Estimated balance', negative: ledger.balance < 0);
     }));
   });
