@@ -48,6 +48,54 @@ final class FirestoreSyncSource implements IncrementalSyncSource {
   static String encodeDocument(Map<String, dynamic> data) =>
       jsonEncode({'version': 1, 'data': encodeValue(data)});
 
+  /// Decode shadow payloads without performing network reads.
+  static Map<String, dynamic> decodeDocument(String payload, {
+    DocumentReference<Map<String, dynamic>> Function(String path)? reference,
+  }) {
+    final envelope = jsonDecode(payload);
+    if (envelope is! Map<String, dynamic> || envelope['version'] != 1) {
+      throw const FormatException('Unsupported shadow payload version');
+    }
+    final data = _decodeValue(envelope['data'], reference);
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Expected shadow document map');
+    }
+    return data;
+  }
+
+  static Object? _decodeValue(Object? value,
+      DocumentReference<Map<String, dynamic>> Function(String path)? reference) {
+    if (value == null || value is bool || value is String || value is int) {
+      return value;
+    }
+    if (value is! List || value.isEmpty) {
+      throw const FormatException('Invalid shadow value');
+    }
+    switch (value.first) {
+      case 'double':
+        return double.parse(value[1] as String);
+      case 'timestamp':
+        return Timestamp(value[1] as int, value[2] as int);
+      case 'geo':
+        return GeoPoint((value[1] as num).toDouble(), (value[2] as num).toDouble());
+      case 'blob':
+        return Blob(base64Decode(value[1] as String));
+      case 'reference':
+        if (reference == null) {
+          throw const FormatException('Document reference resolver required');
+        }
+        return reference(value[1] as String);
+      case 'list':
+        return (value[1] as List).map((item) => _decodeValue(item, reference)).toList();
+      case 'map':
+        return (value[1] as Map<String, dynamic>).map(
+          (key, item) => MapEntry(key, _decodeValue(item, reference)),
+        );
+      default:
+        throw const FormatException('Unknown shadow value tag');
+    }
+  }
+
   @override
   Future<SyncPage> fetchPage(String collection, String? cursor) async {
     verifyTestAccount();
