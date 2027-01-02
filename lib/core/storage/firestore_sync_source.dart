@@ -14,6 +14,7 @@ final class FirestoreSyncSource implements IncrementalSyncSource {
   final void Function(int count)? onRead;
 
   final Future<void> Function() verifyJournalCoverage;
+  static const supportedCollections = {'transactions', 'inventory', 'cashBook', 'cashBook/main/entries'};
   static const _limit = 100;
   static const _server = GetOptions(source: Source.server);
 
@@ -99,8 +100,8 @@ final class FirestoreSyncSource implements IncrementalSyncSource {
   @override
   Future<SyncPage> fetchPage(String collection, String? cursor) async {
     verifyTestAccount();
-    if (collection != 'transactions') {
-      throw ArgumentError('Only transactions are covered by the journal');
+    if (!supportedCollections.contains(collection)) {
+      throw ArgumentError('Unsupported sync collection');
     }
     await verifyJournalCoverage();
     verifyTestAccount();
