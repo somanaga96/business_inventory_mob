@@ -20,4 +20,4 @@ jobs:
           workload_identity_provider: ${{ vars.TEST_WIF_PROVIDER }}
           service_account: ${{ vars.TEST_DEPLOY_SERVICE_ACCOUNT }}
       - run: npm install --prefix functions
-      - run: npx --yes firebase-tools deploy --project inventorypro-test --only firestore:indexes,functions:trackTransactions --non-interactive
+      - run: npx --yes firebase-tools deploy --project inventorypro-test --only firestore:indexes,functions:trackTransactions --non-interactive --force
