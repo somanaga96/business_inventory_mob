@@ -281,6 +281,9 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
       {DateTime? day}) => _watchHistory(day, day, descending: true,
         diagnostics: diagnostics);
 
+  Stream<List<HistoryRecord>> debtRecords(FirestoreDiagnostics diagnostics, String owner) =>
+      _watchHistory(null, null, descending: true, diagnostics: diagnostics, owner: owner, includeUndated: true);
+
   Stream<List<HistoryRecord>> reportRecords(FirestoreDiagnostics diagnostics,
       String owner) => _watchHistory(null, null, descending: true,
         diagnostics: diagnostics, owner: owner);
@@ -290,7 +293,7 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
         descending: false, diagnostics: diagnostics, owner: 'Sales Cumulative');
 
   Stream<List<HistoryRecord>> _watchHistory(DateTime? from, DateTime? to,
-      {required bool descending, FirestoreDiagnostics? diagnostics, String owner = 'Overview'}) =>
+      {required bool descending, FirestoreDiagnostics? diagnostics, String owner = 'Overview', bool includeUndated = false}) =>
       Stream<List<HistoryRecord>>.multi((target) {
     DateTime? emitted;
     void publish() {
@@ -316,7 +319,7 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
         if (from != null && to != null) {
           result = historyRange(records, from, to, descending: descending);
         } else {
-          result = records.where((record) => record.data().containsKey('createdAt')).toList();
+          result = records.where((record) => includeUndated || record.data().containsKey('createdAt')).toList();
           result.sort((a, b) {
             final x = a.data()['createdAt'];
             final y = b.data()['createdAt'];
