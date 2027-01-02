@@ -8,6 +8,7 @@ import '../storage/incremental_sync.dart';
 import '../storage/history_record.dart';
 import '../storage/local_business_database.dart';
 import 'test_auth_gate.dart';
+import 'firestore_diagnostics.dart';
 import 'test_firebase_connection.dart';
 
 /// Test-only shadow service. A latest-event listener is a wake-up signal,
@@ -157,14 +158,22 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
   }
 
   Stream<List<HistoryRecord>> historyRecords(DateTime from, DateTime to,
-      {bool descending = false}) => Stream<List<HistoryRecord>>.multi((target) {
+      {bool descending = false}) => _watchHistory(from, to, descending: descending);
+
+  Stream<List<HistoryRecord>> dashboardRecords(FirestoreDiagnostics diagnostics,
+      {DateTime? day}) => _watchHistory(day, day, descending: true,
+        diagnostics: diagnostics);
+
+  Stream<List<HistoryRecord>> _watchHistory(DateTime? from, DateTime? to,
+      {required bool descending, FirestoreDiagnostics? diagnostics}) =>
+      Stream<List<HistoryRecord>>.multi((target) {
     DateTime? emitted;
     void publish() {
       if (_closed) {
         target.closeSync();
         return;
       }
-      if (busy) return;
+      if (busy || _pending) return;
       if (lastSuccess == null || !status.startsWith('Synchronized') ||
           listenerStatus != 'Connected') {
         target.addErrorSync(StateError('Local history not ready or live listener disconnected'));
@@ -178,7 +187,24 @@ final class TestLiveShadowSync extends ChangeNotifier with WidgetsBindingObserve
           (entry) => HistoryRecord(entry.key, FirestoreSyncSource.decodeDocument(
             entry.value, reference: FirebaseFirestore.instance.doc)),
         );
-        target.addSync(historyRange(records, from, to, descending: descending));
+        final List<HistoryRecord> result;
+        if (from != null && to != null) {
+          result = historyRange(records, from, to, descending: descending);
+        } else {
+          result = records.where((record) => record.data().containsKey('createdAt')).toList();
+          result.sort((a, b) {
+            final x = a.data()['createdAt'];
+            final y = b.data()['createdAt'];
+            if (x is Timestamp && y is Timestamp) {
+              final order = y.compareTo(x);
+              if (order != 0) return order;
+            }
+            return b.id.compareTo(a.id);
+          });
+        }
+        diagnostics?.record(from == null ? 'sqlite:dashboard:all' : 'sqlite:dashboard:day',
+          'sqliteCache', documents: result.length, owner: 'Overview');
+        target.addSync(result);
         emitted = lastSuccess;
       } catch (error, stack) {
         target.addErrorSync(error, stack);
