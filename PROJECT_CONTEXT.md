@@ -376,3 +376,6 @@ Added server-only transaction bootstrap by document ID and journal pagination by
 
 ## Phase 5C deployment preparation
 Test branch Firebase CLI configuration and journal composite index added; removed inherited production FlutterFire metadata from test branch firebase.json. Manual GitHub Actions workflow restricted to test branch and explicit inventorypro-test project, using environment-scoped WIF provider and deployment service account variables. No deployment executed; IAM setup, trigger region/database location verification, journal coverage and runtime integration remain pending. Existing rules not deployed or changed. No production changes.
+
+## Phase 5C shadow integration
+Admin-only test drawer SQLite Shadow Sync opens an account-scoped persistent cache. Operator explicitly confirms journal deployment and manually synchronizes transactions; optional full server comparison checks IDs and canonical payloads. No financial screen migration or automatic background sync. Read estimates shown separately for sync and comparison; failed requests and index reads not counted. Operator confirmation is not trusted journal coverage; late events, retention, rules, runtime role enforcement and financial validation remain gates. No production deployment.
