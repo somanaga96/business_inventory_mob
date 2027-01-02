@@ -1,0 +1,156 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+
+import '../storage/firestore_sync_source.dart';
+import '../storage/incremental_sync.dart';
+import '../storage/local_business_database.dart';
+import 'test_auth_gate.dart';
+import 'test_firebase_connection.dart';
+
+/// Test-only shadow service. A latest-event listener is a wake-up signal,
+/// not the source of truth; the durable cursor drains all journal pages.
+final class TestLiveShadowSync extends ChangeNotifier {
+  TestLiveShadowSync(this.account);
+  final String account;
+  static const collection = 'transactions';
+  LocalBusinessDatabase? _database;
+  IncrementalSync? _sync;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _listener;
+  Timer? _retry;
+  Future<void>? _work;
+  bool _closed = false;
+  bool _pending = false;
+  bool busy = false;
+  int reads = 0;
+  int listenerReads = 0;
+  int records = 0;
+  String status = 'Starting';
+  DateTime? lastSuccess;
+
+  void start() {
+    if (_closed || _listener != null) return;
+    try {
+      verifyTestAccount();
+      _listener = FirebaseFirestore.instance.collection('syncChanges')
+          .where('collection', isEqualTo: collection)
+          .orderBy('committedAt', descending: true)
+          .orderBy(FieldPath.documentId, descending: true)
+          .limit(1).snapshots(includeMetadataChanges: true).listen((snapshot) {
+        if (_closed || snapshot.metadata.isFromCache) return;
+        listenerReads += snapshot.docChanges.length;
+        unawaited(refresh());
+      }, onError: (Object error) {
+        if (_closed) return;
+        status = testError(error);
+        notifyListeners();
+        final previous = _listener;
+        _listener = null;
+        unawaited(previous?.cancel());
+        _scheduleRetry();
+      });
+      unawaited(refresh());
+    } catch (error) {
+      status = testError(error);
+      notifyListeners();
+      _scheduleRetry();
+    }
+  }
+
+  void _scheduleRetry() {
+    if (_closed) return;
+    _retry?.cancel();
+    _retry = Timer(const Duration(seconds: 15), () {
+      if (_closed) return;
+      if (_listener == null) {
+        start();
+      } else {
+        unawaited(refresh());
+      }
+    });
+  }
+
+  Future<void> refresh() {
+    if (_closed) return Future<void>.value();
+    _pending = true;
+    return _work ??= Future<void>.microtask(_drain).whenComplete(() {
+      _work = null;
+      if (_pending && !_closed) unawaited(refresh());
+    });
+  }
+
+  Future<void> _drain() async {
+    busy = true;
+    notifyListeners();
+    try {
+      while (_pending && !_closed) {
+        _pending = false;
+        verifyTestAccount();
+        final local = _database ??= await LocalBusinessDatabase.open(
+          LocalAccountScope(projectId: testProjectId,
+            accountId: '$authorizedTestUid:$account', role: 'admin-shadow-v1'),
+        );
+        if (_closed) return;
+        verifyTestAccount();
+        final sync = _sync ??= IncrementalSync(local, FirestoreSyncSource(
+          verifyJournalCoverage: () async {
+            verifyTestAccount();
+            if (_closed) throw StateError('Shadow session ended');
+            // Test deployment only; coverage is not yet certified.
+          },
+          onRead: (documentReadCount) => reads += documentReadCount,
+        ));
+        await sync.synchronize(collection);
+        if (_closed) return;
+        verifyTestAccount();
+        records = local.readCollection(collection).length;
+        lastSuccess = DateTime.now();
+        status = 'Synchronized (experimental)';
+      }
+    } catch (error) {
+      _pending = false;
+      status = testError(error);
+      _scheduleRetry();
+    } finally {
+      busy = false;
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  Future<String> compare() async {
+    await refresh();
+    verifyTestAccount();
+    if (_closed || !status.startsWith('Synchronized')) {
+      throw StateError('Successful synchronization required');
+    }
+    final cached = _database!.readCollection(collection);
+    final snapshot = await FirebaseFirestore.instance.collection(collection)
+        .get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 60));
+    verifyTestAccount();
+    if (_closed) throw StateError('Shadow session ended');
+    final server = {for (final doc in snapshot.docs) doc.id: FirestoreSyncSource.encodeDocument(doc.data())};
+    final missing = server.keys.where((id) => !cached.containsKey(id)).length;
+    final extra = cached.keys.where((id) => !server.containsKey(id)).length;
+    final different = server.keys.where((id) => cached.containsKey(id) && cached[id] != server[id]).length;
+    return 'Local: ${cached.length}\nServer: ${server.length}\nMissing: $missing\nExtra: $extra\nDifferent: $different\nComparison: ${missing + extra + different == 0 ? "MATCH" : "MISMATCH"}\nEstimated comparison reads: ${server.isEmpty ? 1 : server.length}';
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _retry?.cancel();
+    unawaited(_shutdown());
+    super.dispose();
+  }
+
+  Future<void> _shutdown() async {
+    try {
+      await _listener?.cancel();
+      await _sync?.stop();
+      await _work;
+    } finally {
+      _database?.close();
+    }
+  }
+}
